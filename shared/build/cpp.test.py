@@ -81,4 +81,25 @@ fuzz_output = """#2\tINITED cov: 12 ft: 14 corp: 2/20b exec/s: 0 rss: 40Mb
 assert cpp.fuzz_summary(fuzz_output) == (2750000, 95, 160, 33), cpp.fuzz_summary(fuzz_output)
 assert cpp.fuzz_summary("#2\tINITED cov: 12 ft: 14 corp: 2/20b exec/s: 0 rss: 40Mb\n") is None
 
+# qmllint's import paths: a module's qmldir counts down its URI to the root, and the module of a nested build
+# directory (one with a CMakeCache.txt of its own, as build/rpm) is not this build's.
+import tempfile  # noqa: E402
+
+with tempfile.TemporaryDirectory() as build:
+    for directory, module in [("src/net/example/app", "net.example.app"), ("rpm/src/net/example/app", "net.example.app")]:
+        os.makedirs(os.path.join(build, directory))
+        with open(os.path.join(build, directory, "qmldir"), "w", encoding="utf-8") as qmldir:
+            qmldir.write(f"module {module}\ntypeinfo app.qmltypes\n")
+    open(os.path.join(build, "rpm", "CMakeCache.txt"), "w", encoding="utf-8").close()
+
+    assert cpp.qml_import_roots(build) == [os.path.join(build, "src")], cpp.qml_import_roots(build)
+
+# What qmllint reports: position, text and category; a line without a category still counts.
+finding = cpp.QMLLINT_FINDING.match('Warning: src/qml/A.qml:337:63: Member "index" not found on type "QQuickItem" '
+                                    "[missing-property]")
+assert (finding["path"], finding["line"], finding["category"]) == ("src/qml/A.qml", "337", "missing-property"), finding
+assert finding["text"] == 'Member "index" not found on type "QQuickItem"', finding["text"]
+assert cpp.QMLLINT_FINDING.match("Error: src/qml/B.qml:1:1: Expected token `}'")["category"] is None
+assert cpp.QMLLINT_FINDING.match("Info: Did you mean \"icon\"?") is None
+
 print("ok")
