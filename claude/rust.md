@@ -20,6 +20,14 @@
 - A dependency is added when it replaces real work, not for what a few lines do. Look up the crate's
   current API in its source or documentation before using it; do not write it from memory.
 
+## Version
+
+Cargo insists on three numbers, so the workspace's `version = "x.y.0"` stands for x.y: `rpm.py` replaces the `.0`
+with the git height, the commits since the `version =` line last changed (a third number other than 0 is left as
+written). The binary counts the same way in a `build.rs` of its crate and reports
+`env!("<NAME>_VERSION")` instead of clap's plain `version`; `gputaskman-rs/crates/gputaskman/build.rs` is the one to
+copy. A new minor or major is a change of that line, which starts the count at 0 again.
+
 ## Scripts
 
 | Task | Command |

@@ -21,7 +21,8 @@ minimal spec around that tree and runs rpmbuild, which still finds the libraries
     license = "MIT"
     url = "https://github.com/..."                          optional
     version_file = "Cargo.toml"                              Cargo.toml, CMakeLists.txt or a .csproj/.props;
-                                                             a CMake VERSION x.y gets the git height as .z
+                                                             a CMake VERSION x.y gets the git height as .z,
+                                                             and so does a Cargo x.y.0 (its .0 is the height)
     build = ["cargo build --release -p gputaskman"]          shell commands in the repository; {stage}, {version}
     files = { "target/release/gputaskman" = "/usr/bin/gputaskman" }   repository path (file or folder) -> target
     links = { "/usr/bin/app" = "/usr/lib/app/App" }          optional symbolic links
@@ -91,10 +92,13 @@ def read_version(text, filename):
 # is an unbalanced group, and git then silently matches nothing). The CMakeLists.txt that counts its own height has
 # to use the same pattern, or the package and the binary differ.
 CMAKE_VERSION_LINE = r"project\(.*VERSION"
+# Cargo.toml's own version key starts its line; a dependency's `version =` sits inside braces after its name. A
+# build.rs that counts the binary's height has to use the same pattern.
+CARGO_VERSION_LINE = r"^version *="
 
 
-def git_height(version_file):
-    """How many commits came since the one that last changed the project(... VERSION) line of `version_file`:
+def git_height(version_file, version_line=CMAKE_VERSION_LINE):
+    """How many commits came since the one that last changed the version line of `version_file`:
     Nerdbank.GitVersioning's git height, 0 on the commit that sets a new version. 0 outside a git checkout too."""
     folder = version_file.parent
 
@@ -102,7 +106,7 @@ def git_height(version_file):
         completed = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True)
         return completed.stdout.strip() if completed.returncode == 0 else None
 
-    changed = git("log", "-1", "--format=%H", "-G", CMAKE_VERSION_LINE, "--", version_file.name)
+    changed = git("log", "-1", "--format=%H", "-G", version_line, "--", version_file.name)
     if changed is None:
         return 0
 
@@ -111,9 +115,12 @@ def git_height(version_file):
 
 
 def with_height(version, version_file):
-    """A CMake version of two numbers gets the git height as its third; any other is left as it is."""
+    """A CMake version of two numbers gets the git height as its third. Cargo insists on three numbers, so there
+    x.y.0 stands for x.y and its 0 becomes the height. Any other version is left as it is."""
     if version_file.name == "CMakeLists.txt" and re.fullmatch(r"\d+\.\d+", version):
         return f"{version}.{git_height(version_file)}"
+    if version_file.name == "Cargo.toml" and (match := re.fullmatch(r"(\d+\.\d+)\.0", version)):
+        return f"{match.group(1)}.{git_height(version_file, CARGO_VERSION_LINE)}"
     return version
 
 
