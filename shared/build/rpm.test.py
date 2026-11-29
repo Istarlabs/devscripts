@@ -61,6 +61,22 @@ with tempfile.TemporaryDirectory() as scratch:
     assert rpm.with_height("0.2.5", cmake) == "0.2.5", "three numbers are left alone"
     assert rpm.with_height("1.0", folder / "Cargo.toml") == "1.0"
 
+    # Cargo insists on three numbers: x.y.0 is its x.y, counted from the commit that last changed the version line.
+    cargo = folder / "Cargo.toml"
+    cargo.write_text('[workspace.package]\nversion = "0.1.0"\nedition = "2024"\n\n[workspace.dependencies]\n'
+                     'libc = { version = "0.2" }\n')
+    commit("cargo")
+    assert rpm.with_height("0.1.0", cargo) == "0.1.0"
+    cargo.write_text(cargo.read_text().replace('version = "0.2"', 'version = "0.3"'))  # a dependency's version
+    commit("dependency")
+    (folder / "b.rs").write_text("x")
+    commit("c")
+    assert rpm.with_height("0.1.0", cargo) == "0.1.2"
+    assert rpm.with_height("0.1.4", cargo) == "0.1.4", "a third number of its own is left alone"
+    cargo.write_text(cargo.read_text().replace('version = "0.1.0"', 'version = "0.2.0"'))
+    commit("bump")
+    assert rpm.with_height("0.2.0", cargo) == "0.2.0"
+
 assert rpm.release_stamp(datetime.datetime(2026, 11, 14, 9, 5)) == "202611140905"
 
 with tempfile.TemporaryDirectory() as scratch:
