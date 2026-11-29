@@ -17,6 +17,7 @@ lists the KDE libraries on this machine and which of them the project uses.
 | Crashes | `KCrash::initialize()`, with a bug address that is not bugs.kde.org |
 | Settings | KConfig (`.kcfg`), and `KConfig.WindowStateSaver` for the window |
 | Text the user reads | `i18n()`, English as the argument, German in `po/de` |
+| Style, Vulkan, About data, raising the window, the bar on the task, the version and ECM set-up | [istar-common](https://github.com/Istarlabs/istar-common)'s `Istar::Kirigami` and `cmake/IstarProject.cmake` |
 
 A QML module that is only loaded at run time still gets its `find_package(... REQUIRED)`: a build that
 cannot find it would produce a program whose window fails.
@@ -33,6 +34,15 @@ cannot find it would produce a program whose window fails.
   `Repeater` or `ListView` destroy and recreate its delegates, which flickers and loses the scroll
   position. The model holds what is constant; the values reach the delegate through bindings, or the
   model is a `QAbstractListModel`.
+- **Inside a `Repeater`'s delegate a bare `i18n()` is not found**: the model's data object becomes the
+  delegate's context object and hides the `KLocalizedQmlContext` on the root context. A window with
+  delegates declares `KI18n.KI18nContext { id: translations }` (`import org.kde.ki18n as KI18n`) and calls
+  `translations.i18n(...)`; extraction still finds it.
+- **No `Kirigami.FormLayout` inside a delegate**: it reads `FormData.label` while the delegate is still
+  being built, before the file's names resolve, and the label stays empty. A `GridLayout` with its own
+  `Label`s instead.
+- A binding has to read the property it depends on: `controller.revision;` as a statement of its own is
+  dropped by qmlcachegen, and the binding never updates again.
 - The desktop file's `Exec` is the full installed path: a Plasma session started by systemd does not
   have `~/.local/bin` in its `PATH`. The same holds for a helper program the application starts.
 - The icon is the program's own SVG under `hicolor/scalable/apps`, named like the desktop file.
@@ -41,6 +51,11 @@ cannot find it would produce a program whose window fails.
 ## Checks
 
 - `python3 Scripts/i18n.py update` after touching an `i18n()` text, `… status` for what is untranslated.
+- **`python3 Scripts/cpp.py qmllint` after changing what C++ offers to QML** - a renamed property, method,
+  signal or enum. The build cannot see a QML file that still uses the old name; the page only fails when
+  it is opened, and then quietly. Unqualified access (`i18n()`) is left out unless `--all`.
+- **QML errors go to the journal, not to stderr**: an off-screen run with an empty stderr proves nothing.
+  `python3 ~/dev/tools/devscripts/system.py logs --process <binary> --since -1min` shows them.
 - A window is checked by looking at it. An off-screen run (`QT_QPA_PLATFORM=offscreen`) proves that the
   QML loads, not that it looks right, and shader-based items such as KQuickCharts stay empty there.
 - What was only compiled, such as a notification nobody triggered, is reported as not tested.

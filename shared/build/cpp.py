@@ -18,6 +18,8 @@ and asking for permission again on every unique command line.
     python3 Scripts/cpp.py format [--check]          clang-format over the sources
     python3 Scripts/cpp.py tidy [PATH ...]           clang-tidy over the sources, findings by check
     python3 Scripts/cpp.py tidy --check NAME         every finding of one check
+    python3 Scripts/cpp.py qmllint [--all]           qmllint over the QML against the modules the build produced:
+                                                     a property, method or signal the C++ side no longer has
     python3 Scripts/cpp.py sanitize [NAME]           the tests under ASan, UBSan and LeakSanitizer (a second build,
                                                      in <build_dir>/sanitize); `verify` runs it when [cpp] sanitize
                                                      is true, or with --sanitize
@@ -405,6 +407,106 @@ def print_failures(output, detailed=False):
 def source_files():
     """The project's own C++ sources, tracked or new, with ignored files left out."""
     return [path for path in repo.working_files() if path.endswith(SOURCE_SUFFIXES)]
+
+
+# Qt 6's before the bare name: /usr/bin/qmllint can be another Qt's, which reads none of these modules and fails.
+QMLLINT_CANDIDATES = ("qmllint6", "/usr/lib64/qt6/bin/qmllint", "/usr/lib/qt6/bin/qmllint", "qmllint")
+QMLLINT_FINDING = re.compile(r"^(?P<level>Warning|Error|Critical): (?P<path>.+?):(?P<line>\d+):(?P<column>\d+): "
+                             r"(?P<text>.*?)(?: \[(?P<category>[\w.-]+)\])?$")
+# A KDE application calls i18n() unqualified on purpose - KLocalizedQmlContext answers it at run time - so this
+# category is mostly that, and hidden unless --all asks for it.
+QMLLINT_HIDDEN = {"unqualified"}
+
+
+def qml_import_roots(build_dir=BUILD_DIR):
+    """The import paths of the QML modules this build produced: for every qmldir under the build directory, the
+    directory its `module` line counts down from. Nested build directories (rpm, sanitize, android) are left out."""
+    roots = []
+
+    for directory, subdirectories, files in os.walk(build_dir):
+        if directory != build_dir and "CMakeCache.txt" in files:
+            subdirectories.clear()
+            continue
+
+        if "qmldir" not in files:
+            continue
+
+        with open(os.path.join(directory, "qmldir"), encoding="utf-8") as qmldir:
+            module = next((line.split()[1] for line in qmldir if line.startswith("module ")), None)
+
+        if module is None:
+            continue
+
+        root = directory
+
+        for _ in module.split("."):
+            root = os.path.dirname(root)
+
+        if root not in roots:
+            roots.append(root)
+
+    return roots
+
+
+def command_qmllint(arguments):
+    """qmllint over the project's QML against the modules the build produced, so a property, method or signal the C++
+    side no longer has is found before the page that uses it is opened - QML only fails at run time, quietly."""
+    files = [path for path in repo.working_files() if path.endswith(".qml")]
+
+    if not files:
+        print("no QML files - nothing to do")
+
+        return 0
+
+    qmllint = next((found for name in QMLLINT_CANDIDATES if (found := shutil.which(name))), None)
+
+    if qmllint is None:
+        sys.exit("refused: qmllint is not installed (Fedora: qt6-qtdeclarative-devel)")
+
+    print(f"Building ({BUILD_TYPE}, incremental) for the QML type information ...")
+    errors, _ = build()
+
+    if errors:
+        print(f"\nBUILD FAILED - {len(errors)} error(s):\n")
+        show(errors)
+
+        return 1
+
+    command = [qmllint]
+
+    for root in qml_import_roots():
+        command += ["-I", root]
+
+    completed = run(command + files)
+
+    # 1 means "found something"; anything else is qmllint itself failing, which must not read as a clean result.
+    if completed.returncode not in (0, 1):
+        sys.stderr.write((completed.stderr or completed.stdout).strip() + "\n")
+        sys.exit(f"refused: {qmllint} exited with {completed.returncode}")
+
+    findings = []
+
+    for line in (completed.stdout + completed.stderr).splitlines():
+        match = QMLLINT_FINDING.match(line)
+
+        if match and (arguments.all or match["category"] not in QMLLINT_HIDDEN):
+            path = os.path.relpath(os.path.join(REPO, match["path"]), REPO)
+            findings.append((path, int(match["line"]), match["category"] or match["level"].lower(), match["text"]))
+
+    print(f"qmllint over {len(files)} QML file(s) ...")
+
+    if not findings:
+        print("  no findings" + ("" if arguments.all else " (unqualified access left out; --all shows it)"))
+
+        return 0
+
+    by_category = collections.Counter(category for _, _, category, _ in findings)
+    print(f"  {len(findings)} finding(s): " + ", ".join(f"{count} {name}" for name, count in by_category.most_common()))
+
+    for path, line, category, text in sorted(findings):
+        print(f"    {path}:{line}  [{category}]  {text}")
+
+    return 1
 
 
 def command_format(arguments):
@@ -1326,6 +1428,11 @@ def main():
     tidy.add_argument("--check", help="List every finding of one check, e.g. bugprone-signed-bitwise")
     tidy.add_argument("--limit", type=int, default=40, help="How many findings to list (default 40)")
     tidy.set_defaults(handler=command_tidy)
+
+    qmllint = subparsers.add_parser("qmllint", help="qmllint over the project's QML against the modules the build "
+                                                     "produced: what the C++ side no longer has")
+    qmllint.add_argument("--all", action="store_true", help="Also show unqualified access (mostly i18n() in KDE apps)")
+    qmllint.set_defaults(handler=command_qmllint)
 
     sanitize = subparsers.add_parser("sanitize", help="The tests under ASan, UBSan and LeakSanitizer, in <build_dir>/sanitize")
     sanitize.add_argument("name", nargs="?", help="Only tests whose name matches this")
