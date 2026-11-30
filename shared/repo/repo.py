@@ -1217,7 +1217,7 @@ def command_issue_create(arguments):
                "--assignee", ASSIGNEE]
 
     if arguments.label:
-        command += ["--label", arguments.label]
+        command += ["--label", ",".join(arguments.label)]
 
     if arguments.milestone:
         command += ["--milestone", milestone_title(arguments.milestone)]
@@ -2175,7 +2175,8 @@ def main():
 
     issue_create = subparsers.add_parser("issue-create", help="Open an issue")
     issue_create.add_argument("--title", required=True)
-    issue_create.add_argument("--label", help="Comma-separated labels; they must already exist")
+    issue_create.add_argument("--label", action="append",
+                              help="Repeatable, or comma-separated; the labels must already exist")
     issue_create.add_argument("--milestone", help="Put it in this milestone, by title or number")
     add_message_arguments(issue_create)
 
