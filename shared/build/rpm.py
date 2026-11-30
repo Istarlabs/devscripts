@@ -37,7 +37,8 @@ minimal spec around that tree and runs rpmbuild, which still finds the libraries
                                                              [rpm] itself (license, url, ...) are their defaults
 
 The release is a timestamp, so every build is newer than the last one and `dnf upgrade` takes it. Signing
-happens on the server: publish copies the packages to <path>/incoming/ and runs <path>/publish.sh there,
+happens on the server: publish copies the packages to <path>/incoming/ and runs <path>/publish.sh there
+(ops/rpm-repo/publish.sh of this checkout, copied to the server),
 which signs them and updates the metadata, so the private key never leaves it.
 
 `publish` sends only what changed. After staging, a package gets a fingerprint - every file's path, mode and
