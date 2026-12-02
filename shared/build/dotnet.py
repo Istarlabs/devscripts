@@ -1559,7 +1559,13 @@ def command_publish(arguments):
     declared = {}
 
     for project_file in project_files:
-        properties = run(["dotnet", "msbuild", project_file, "-getProperty:PackageId", "-getProperty:Version"])
+        # Nerdbank.GitVersioning sets Version in a target, not at evaluation, so a plain -getProperty sees 1.0.0.
+        # Without the package that target does not exist and the plain evaluation is the answer.
+        query = ["dotnet", "msbuild", project_file, "-getProperty:PackageId", "-getProperty:Version"]
+        properties = run(query + ["-t:GetBuildVersion"])
+
+        if properties.returncode != 0:
+            properties = run(query)
 
         try:
             declared[project_file] = json.loads(properties.stdout)["Properties"]
