@@ -67,7 +67,7 @@ The manual is the [wiki](https://github.com/Istarlabs/devscripts/wiki).
 | --- | --- |
 | [Installation and setup](https://github.com/Istarlabs/devscripts/wiki/Installation-and-Setup) | What `install.py` writes into a project, where a shim finds this checkout, and how to put a project on it. |
 | [Project configuration](https://github.com/Istarlabs/devscripts/wiki/Project-Configuration) | `Scripts/project.toml`: everything a project differs by, block by block. |
-| [Languages and toolchains](https://github.com/Istarlabs/devscripts/wiki/Languages-and-Toolchains) | Rust scripts, PHP and JavaScript/TypeScript projects, and Firefox browser extensions. |
+| [Languages and toolchains](https://github.com/Istarlabs/devscripts/wiki/Languages-and-Toolchains) | Rust scripts, Godot (C#) projects, PHP and JavaScript/TypeScript projects, and Firefox browser extensions. |
 | [Git and GitHub workflow](https://github.com/Istarlabs/devscripts/wiki/Git-and-GitHub-Workflow) | Parallel branches, a change without a pull request, the check before a repository goes public, and CI. |
 | [Machines and servers](https://github.com/Istarlabs/devscripts/wiki/Machines-and-Servers) | `ops/server.py` for a machine over ssh and `system.py` for this one. |
 | [Claude Code integration](https://github.com/Istarlabs/devscripts/wiki/Claude-Code-Integration) | The hooks, the guideline blocks, the Istarnova building blocks and the shared skills. |
