@@ -719,9 +719,11 @@ def command_frames(arguments):
     events = parse_keys(arguments.keys)
     output = Path(REPO) / arguments.out
 
-    # Emptied first, so it must hold nothing but an earlier run's frames.
+    # Emptied first, so it must hold nothing but an earlier run's frames - and the .import files the editor wrote
+    # next to them before frames kept it out with .gdignore.
     if output.is_dir():
-        foreign = [entry.name for entry in output.iterdir() if not re.fullmatch(r"f(\d{8}\.png|\.wav)", entry.name)]
+        foreign = [entry.name for entry in output.iterdir()
+                   if not re.fullmatch(r"f(\d{8}\.png(\.import)?|\.wav)|\.gdignore", entry.name)]
 
         if foreign:
             refuse(f"{output} holds other files ({', '.join(sorted(foreign)[:3])}) - name an empty or new --out")
@@ -729,6 +731,8 @@ def command_frames(arguments):
         shutil.rmtree(output)
 
     output.mkdir(parents=True)
+    # The folder usually lies inside the project; without this the next import turns every frame into a texture.
+    (output / ".gdignore").touch()
 
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / "frames.gd"
