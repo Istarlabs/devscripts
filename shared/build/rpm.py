@@ -29,6 +29,9 @@ minimal spec around that tree and runs rpmbuild, which still finds the libraries
     requires = ["dotnet-runtime-10.0"]                       optional, beyond what rpmbuild finds
     recommends = ["qt6-qtbase-postgresql"]                   optional, installed by dnf unless declined
     arch = "noarch"                                          optional, for packages without native binaries
+    auto_requires = false                                    optional: no dependency scan, for a package that
+                                                             bundles a runtime (a Godot .NET export): rpmbuild
+                                                             would demand mono(...) and libraries nothing provides
     post = "udevadm control --reload-rules || :"             optional scriptlets: %post, %preun, %postun
     preun = "if [ $1 -eq 0 ]; then ...; fi"                  ($1 is how many copies remain; 0 = removal)
     repository = "host:path/to/repo"                         for publish; DEVSCRIPTS_RPM_REPOSITORY otherwise
@@ -186,6 +189,8 @@ def spec_text(meta, stage, paths, directories):
         lines.append(f"URL: {meta['url']}")
     if meta.get("arch"):
         lines.append(f"BuildArch: {meta['arch']}")
+    if meta.get("auto_requires") is False:
+        lines.append("AutoReqProv: no")
     lines += [f"Requires: {requirement}" for requirement in meta.get("requires", [])]
     lines += [f"Recommends: {recommendation}" for recommendation in meta.get("recommends", [])]
     lines += [
@@ -276,6 +281,7 @@ def metadata(config):
         "license": require(config, "license"),
         "url": config.get("url"),
         "arch": config.get("arch"),
+        "auto_requires": config.get("auto_requires", True),
         "requires": config.get("requires", []),
         "recommends": config.get("recommends", []),
         "description": config.get("description"),

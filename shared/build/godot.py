@@ -247,13 +247,25 @@ def command_build(_):
     sys.exit(subprocess.run(["dotnet", "build", str(solutions[0]), "-v", "q", "-nologo"]).returncode)
 
 
+PRESET_BLOCK = r"^\[preset\.\d+\]\n.*?(?=^\[preset\.\d+\]$|\Z)"
+
+
+def is_android_preset(preset):
+    """Whether the preset of that name exports for Android; False when there is no such preset."""
+    path = Path(REPO) / "export_presets.cfg"
+    text = path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    return any(f'name="{preset}"' in block.group(0) and 'platform="Android"' in block.group(0)
+               for block in re.finditer(PRESET_BLOCK, text, re.S | re.M))
+
+
 def sync_android_version(preset):
     """Write version/name and version/code of an Android preset from git, so every APK is newer than the last
     one and the phone accepts it as an update. Does nothing for another platform."""
     path = Path(REPO) / "export_presets.cfg"
     text = path.read_text(encoding="utf-8")
 
-    for block in re.finditer(r"^\[preset\.\d+\]\n.*?(?=^\[preset\.\d+\]$|\Z)", text, re.S | re.M):
+    for block in re.finditer(PRESET_BLOCK, text, re.S | re.M):
         if f'name="{preset}"' not in block.group(0) or 'platform="Android"' not in block.group(0):
             continue
 
@@ -275,7 +287,8 @@ def command_export(arguments):
     output = output_path(arguments)
     os.makedirs(os.path.dirname(os.path.join(REPO, output)) or REPO, exist_ok=True)
 
-    environment = release_signing() if arguments.release else None
+    # The keystore signs APKs only; a desktop release needs none.
+    environment = release_signing() if arguments.release and is_android_preset(preset) else None
     code, lines = run_godot(["--export-release" if arguments.release else "--export-debug", preset, output],
                             environment=environment)
     exported = os.path.isfile(os.path.join(REPO, output))
