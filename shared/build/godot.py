@@ -30,6 +30,9 @@ version.json); without it the csproj <Version>. `export` of an Android preset wr
 version/code = the commit count into export_presets.cfg first, so each APK is an update of the one before. An rpm built
 from a dirty tree gets a Release of 1.dirty<timestamp>, which ranks above 1.
     python3 Scripts/godot.py run                      start the project in the editor's runtime (needs a display)
+    python3 Scripts/godot.py frames --frames 60 --keys "5:+D,40:-D,45:7"
+                                                      render the main scene to build/frames/fNNNNNNNN.png, keys
+                                                      simulated per frame: +KEY held from, -KEY released at, KEY tapped
     python3 Scripts/godot.py logs                     adb logcat of the app, errors and Godot output
 
 Config, all optional, in Scripts/project.toml:
@@ -62,6 +65,7 @@ import configparser
 import datetime
 import glob
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -184,9 +188,9 @@ def package_name():
     return project.get("godot.package") or preset_value(preset_name(), "package/unique_name")
 
 
-def run_godot(arguments, timeout=900, environment=None):
+def run_godot(arguments, timeout=900, environment=None, headless=True):
     """Run the editor with a filter on its output: progress bars and colours out, messages in."""
-    process = subprocess.run([godot_binary(), "--headless", "--path", REPO, *arguments],
+    process = subprocess.run([godot_binary(), *(["--headless"] if headless else []), "--path", REPO, *arguments],
                              capture_output=True, text=True, timeout=timeout,
                              env={**os.environ, **(environment or {})})
     lines = [ANSI.sub("", line) for line in (process.stdout + process.stderr).splitlines()]
@@ -645,6 +649,107 @@ def command_run(_):
     sys.exit(subprocess.run([godot_binary(), "--path", REPO]).returncode)
 
 
+FRAMES_SCRIPT = """extends SceneTree
+# Written by godot.py frames: the scene under test, and key events as [frame, key name, pressed].
+
+const EVENTS = %(events)s
+var frame = 0
+
+func _init():
+	for event in EVENTS:
+		if OS.find_keycode_from_string(event[1]) == KEY_NONE:
+			printerr("unknown key: ", event[1])
+			quit(2)
+			return
+	root.add_child(load(%(scene)s).instantiate())
+
+func _process(_delta):
+	frame += 1
+	for event in EVENTS:
+		if event[0] == frame:
+			var key = InputEventKey.new()
+			key.physical_keycode = OS.find_keycode_from_string(event[1])
+			key.keycode = key.physical_keycode
+			key.pressed = event[2]
+			Input.parse_input_event(key)
+	return false
+"""
+
+
+def parse_keys(spec):
+    """'5:+D,40:-D,45:7' as [(frame, key, pressed)], by frame: +KEY is held from that frame, -KEY released at it,
+    a bare KEY pressed at it and released one frame later. Key names are Godot's (D, Shift, Escape, 7, F1)."""
+    events = []
+
+    for item in (part.strip() for part in (spec or "").split(",")):
+        if not item:
+            continue
+
+        frame, separator, key = item.partition(":")
+        name = key.lstrip("+-")
+
+        if not separator or not frame.strip().isdigit() or not name or len(key) - len(name) > 1:
+            refuse(f"key event '{item}': expected FRAME:KEY, FRAME:+KEY or FRAME:-KEY")
+
+        frame = int(frame)
+
+        if key[0] in "+-":
+            events.append((frame, name, key[0] == "+"))
+        else:
+            events += [(frame, name, True), (frame + 1, name, False)]
+
+    return sorted(events, key=lambda event: event[0])
+
+
+def main_scene():
+    match = re.search(r'^run/main_scene="(.+)"$', (Path(REPO) / "project.godot").read_text(encoding="utf-8"), re.M)
+
+    if not match:
+        refuse("project.godot has no run/main_scene - pass --scene")
+
+    return match.group(1)
+
+
+def command_frames(arguments):
+    """Renders frames of a running scene to PNG files, for checking a look or a movement without anyone at the
+    keyboard. Needs a display: the movie writer renders through the real window, which shows briefly."""
+    if not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        refuse("frames needs a display (WAYLAND_DISPLAY or DISPLAY)")
+
+    events = parse_keys(arguments.keys)
+    output = Path(REPO) / arguments.out
+
+    # Emptied first, so it must hold nothing but an earlier run's frames.
+    if output.is_dir():
+        foreign = [entry.name for entry in output.iterdir() if not re.fullmatch(r"f(\d{8}\.png|\.wav)", entry.name)]
+
+        if foreign:
+            refuse(f"{output} holds other files ({', '.join(sorted(foreign)[:3])}) - name an empty or new --out")
+
+        shutil.rmtree(output)
+
+    output.mkdir(parents=True)
+
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / "frames.gd"
+        script.write_text(FRAMES_SCRIPT % {
+            "events": json.dumps([list(event) for event in events]),
+            "scene": json.dumps(arguments.scene or main_scene()),
+        }, encoding="utf-8")
+        code, _lines = run_godot(["--script", str(script), "--write-movie", str(output / "f.png"),
+                                  "--fixed-fps", str(arguments.fps), "--quit-after", str(arguments.frames)],
+                                 timeout=600, headless=False)
+
+    written = sorted(output.glob("f*.png"))
+
+    if code != 0 or not written:
+        print(f"frames failed (exit {code}, {len(written)} frame(s) written)")
+        sys.exit(1)
+
+    (output / "f.wav").unlink(missing_ok=True)
+    print(f"{len(written)} frame(s) in {os.path.relpath(output, REPO)}/ ({written[0].name} .. {written[-1].name})")
+
+
 def command_logs(arguments):
     connect_device()
     process = adb("shell", "pidof", package_name())
@@ -681,6 +786,12 @@ def main():
     desktop.add_argument("--remove", action="store_true")
     commands.add_parser("rpm")
     commands.add_parser("run")
+    frames = commands.add_parser("frames")
+    frames.add_argument("--frames", type=int, default=60, help="how many frames to render (default 60)")
+    frames.add_argument("--fps", type=int, default=30)
+    frames.add_argument("--keys", help='key events per frame, e.g. "5:+D,40:-D,45:7"')
+    frames.add_argument("--scene", help="res:// path; default: run/main_scene of project.godot")
+    frames.add_argument("--out", default="build/frames", help="folder under the repository, emptied first")
     logs = commands.add_parser("logs")
     logs.add_argument("-n", "--lines", type=int, default=200)
 
