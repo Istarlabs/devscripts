@@ -100,7 +100,10 @@ with tempfile.TemporaryDirectory() as scratch:
     lines = text.splitlines()
     assert "Requires: dotnet-runtime-10.0" in lines
     assert '"/usr/bin/a 100%%"' in lines  # quoted, and % escaped for the spec
-    assert not any(line.startswith(("URL:", "BuildArch:")) for line in lines)
+    assert not any(line.startswith(("URL:", "BuildArch:", "AutoReqProv:")) for line in lines)
+    bundled = rpm.spec_text({"name": "app", "version": "1.0", "release": "1", "summary": "s", "license": "MIT",
+                             "auto_requires": False}, stage, [], [])
+    assert "AutoReqProv: no" in bundled.splitlines()
     assert lines[lines.index("%description") + 1] == "An app"
 
     scripted = rpm.spec_text({"name": "app", "version": "1.0", "release": "1", "summary": "s", "license": "MIT",
