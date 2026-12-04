@@ -61,6 +61,20 @@ run the `.test.sh` beside the one you touched.
 - Do not prefix commands with `cd`. The repository is the working directory and it stays that between
   calls; a hook refuses it.
 
+## Desktop programs: Wayland, and Vulkan where the toolkit can
+
+A program that opens a window on the Linux desktop runs natively on Wayland, not through XWayland, and
+renders through Vulkan when its toolkit offers it, with the toolkit's own fallback left in place for a
+machine without a working Vulkan. X11 is not a target: no `xcb`/Xlib code, no `QT_QPA_PLATFORM=xcb`, no
+X11 package in an rpm's `requires`. A program that needs X11 to start is a bug.
+
+| Toolkit | How |
+| --- | --- |
+| Qt / Kirigami | Qt picks Wayland in a Wayland session by itself; never force `xcb`. Vulkan: see `kde.md` |
+| Godot | `project.godot`: `display/display_server/driver.linuxbsd="wayland"`; the desktop renderer (Forward+ or Mobile) is Vulkan. Compatibility (OpenGL) only where a platform needs it, as `rendering_method.mobile` |
+| Avalonia 12 | `Avalonia.Wayland` and `.UseWaylandWithFallback()` after `.UsePlatformDetect()` (PersonalMediRecords' TranslationEditor). Its Wayland backend renders through EGL: there is no Vulkan to choose |
+| Rust (winit, wgpu) | the `wayland` feature, without `x11` where the crate allows; wgpu chooses Vulkan on Linux by itself |
+
 ## Workflow
 
 Issue, branch, commit, pull request, through `repo.py`; the `feature-workflow` skill has the steps.
