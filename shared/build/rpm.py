@@ -22,7 +22,9 @@ minimal spec around that tree and runs rpmbuild, which still finds the libraries
     url = "https://github.com/..."                          optional
     version_file = "Cargo.toml"                              Cargo.toml, CMakeLists.txt or a .csproj/.props;
                                                              a CMake VERSION x.y gets the git height as .z,
-                                                             and so does a Cargo x.y.0 (its .0 is the height)
+                                                             and so does a Cargo x.y.0 (its .0 is the height);
+                                                             a .csproj without <Version> asks
+                                                             Nerdbank.GitVersioning (version.json + height)
     build = ["cargo build --release -p gputaskman"]          shell commands in the repository; {stage}, {version}
     files = { "target/release/gputaskman" = "/usr/bin/gputaskman" }   repository path (file or folder) -> target
     links = { "/usr/bin/app" = "/usr/lib/app/App" }          optional symbolic links
@@ -90,6 +92,19 @@ def read_version(text, filename):
 
     match = re.search(r"<Version>\s*([^<\s]+)\s*</Version>", text)
     return match.group(1) if match else None
+
+
+def nbgv_version(project_file):
+    """The simple version Nerdbank.GitVersioning computes for a project (major.minor.height), or None without
+    the package. godot.py asks the same way, so an exported game and its package agree."""
+    result = subprocess.run(["dotnet", "msbuild", str(project_file), "-nologo", "-restore", "-t:GetBuildVersion",
+                             "-getProperty:BuildVersionSimple"], capture_output=True, text=True,
+                            env={**os.environ, "DOTNET_CLI_UI_LANGUAGE": "en"})
+
+    # One -getProperty prints the bare value (several would print JSON); anything else is an error text.
+    value = result.stdout.strip()
+
+    return value if result.returncode == 0 and re.fullmatch(r"\d+(\.\d+)+", value) else None
 
 
 # The line a project's version lives on, as `git log -G` looks for it (an extended regex: an unescaped parenthesis
@@ -269,6 +284,8 @@ def require(config, key):
 def metadata(config):
     version_file = project.root / require(config, "version_file")
     version = read_version(version_file.read_text(encoding="utf-8"), version_file.name)
+    if not version and version_file.suffix == ".csproj":
+        version = nbgv_version(version_file)
     if not version:
         sys.exit(f"refused: no version in {version_file.relative_to(project.root)}")
     version = with_height(version, version_file)
