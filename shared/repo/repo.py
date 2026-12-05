@@ -26,6 +26,7 @@ Everything below reads --porcelain or --json and never the human-readable text.
     python3 Scripts/repo.py test-branch test/import --delete   it never belonged on the remote
     python3 Scripts/repo.py land                      waived change: master fast-forwards to this branch, pushed, branch deleted
     python3 Scripts/repo.py devscripts                the .devscripts submodule to the newest devscripts, staged
+    python3 Scripts/repo.py submodule-add URL PATH    a library as a submodule at PATH, staged
     python3 Scripts/repo.py commit --file msg.md      commit
     python3 Scripts/repo.py commit --signoff --file msg.md   with Signed-off-by, as contributors do
     python3 Scripts/repo.py commit -m "fix(x): ..." --all
@@ -37,6 +38,7 @@ Everything below reads --porcelain or --json and never the human-readable text.
     python3 Scripts/repo.py push                      push the current branch, setting upstream
     python3 Scripts/repo.py move OLD NEW [OLD NEW]    git mv in pairs, all of them or none
     python3 Scripts/repo.py leaks                     gitleaks over the history and the working files, before going public
+    python3 Scripts/repo.py visibility [public|private] [--repo OWNER/NAME]   show or change it; public runs leaks first
 
     python3 Scripts/repo.py issues                    open issues, one line each
     python3 Scripts/repo.py issues --state closed --label bug
@@ -414,6 +416,24 @@ def command_devscripts(_arguments):
     run(["git", "add", ".devscripts"])
     count = out(["git", "-C", submodule, "rev-list", "--count", f"{before}..{after}"])
     print(f".devscripts {before} -> {after} ({count} commit(s) on {head}), staged")
+
+
+def command_submodule_add(arguments):
+    """Add a repository as a submodule and stage it, as the istar-* libraries come into an application.
+
+    Its own submodules stay out: an application that adds a library has added what the library shares
+    with it already (`if(NOT TARGET ...)` in the library's CMake), and `clone --recursive` brings them anyway.
+    """
+    path = arguments.path.rstrip("/")
+
+    if os.path.exists(os.path.join(REPO, path)):
+        refuse(f"{path} exists already")
+
+    if run(["git", "submodule", "add", arguments.url, path], check=False).returncode != 0:
+        refuse(f"could not add {arguments.url} at {path}")
+
+    head = out(["git", "-C", os.path.join(REPO, path), "rev-parse", "--short", "HEAD"])
+    print(f"{path} at {head}, staged with .gitmodules")
 
 
 def command_switch(arguments):
@@ -1423,6 +1443,26 @@ def command_topics(arguments):
     print(f"{view['nameWithOwner']}: {', '.join(names) if names else '(no topics)'}")
 
 
+def command_visibility(arguments):
+    """Show the repository's visibility, after changing it if asked.
+
+    Going public scans for secrets first and refuses on a finding: once public, the history is
+    readable to anyone and may be cloned or cached before it can be taken back.
+    """
+    repo = [arguments.repo] if arguments.repo else []
+
+    if arguments.visibility:
+        if arguments.visibility == "public":
+            command_leaks(arguments)
+
+        if run(["gh", "repo", "edit", *repo, "--visibility", arguments.visibility,
+                "--accept-visibility-change-consequences"], check=False).returncode != 0:
+            refuse(f"could not make the repository {arguments.visibility}")
+
+    view = json.loads(out(["gh", "repo", "view", *repo, "--json", "nameWithOwner,visibility"]))
+    print(f"{view['nameWithOwner']}: {view['visibility'].lower()}")
+
+
 # --- milestones ------------------------------------------------------------------------------
 
 MILESTONES = "repos/{owner}/{repo}/milestones"
@@ -2130,6 +2170,14 @@ def main():
     topics.add_argument("--remove", action="append", default=[], metavar="TOPIC", help="Remove a topic (repeatable)")
     topics.add_argument("--repo", metavar="OWNER/NAME", help="The repository; default: the one gh picks for the checkout")
 
+    submodule_add = subparsers.add_parser("submodule-add", help="Add a repository as a submodule, staged")
+    submodule_add.add_argument("url")
+    submodule_add.add_argument("path")
+
+    visibility = subparsers.add_parser("visibility", help="Show the repository's visibility, after changing it")
+    visibility.add_argument("visibility", nargs="?", choices=("public", "private"))
+    visibility.add_argument("--repo", metavar="OWNER/NAME", help="The repository; default: the one gh picks for the checkout")
+
     push = subparsers.add_parser("push", help="Push the current branch, setting upstream")
     push.add_argument("--allow-master", action="store_true")
 
@@ -2285,6 +2333,8 @@ def main():
         "init": command_init,
     "labels": command_labels,
     "topics": command_topics,
+    "visibility": command_visibility,
+    "submodule-add": command_submodule_add,
         "status": command_status, "diff": command_diff,
         "branch": command_branch, "branches": command_branches, "switch": command_switch, "land": command_land,
         "devscripts": command_devscripts,
