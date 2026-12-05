@@ -10,6 +10,7 @@
 import datetime
 import importlib.util
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,14 @@ assert rpm.read_version('[package]\nversion.workspace = true\n', "Cargo.toml") i
 assert rpm.read_version("project(gputaskman-qt VERSION 0.3.1 LANGUAGES CXX)", "CMakeLists.txt") == "0.3.1"
 assert rpm.read_version("project(x LANGUAGES CXX)", "CMakeLists.txt") is None
 assert rpm.read_version("<PropertyGroup><Version>1.4.0</Version></PropertyGroup>", "App.csproj") == "1.4.0"
+
+# Without Nerdbank.GitVersioning there is no GetBuildVersion target: no version, not an error text taken for one.
+if shutil.which("dotnet"):
+    with tempfile.TemporaryDirectory() as scratch:
+        plain = Path(scratch) / "Plain.csproj"
+        plain.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework>'
+                         '</PropertyGroup></Project>')
+        assert rpm.nbgv_version(plain) is None
 
 # The git height of a CMake VERSION x.y: commits since the version line last changed, 0 on that commit.
 with tempfile.TemporaryDirectory() as scratch:
