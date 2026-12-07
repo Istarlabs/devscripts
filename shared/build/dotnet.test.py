@@ -195,4 +195,25 @@ dotnet.project = Config({})
 assert dotnet.feed_settings(True)[1] is None
 dotnet.project = real_project
 
-print(f"all {len(cases) + 8} checks pass")
+# What `run` starts without a project named: the configured one, else the single AppHost, else the startup project.
+assert dotnet.run_project("Web.csproj", ["Host.csproj"], "Api.csproj") == "Web.csproj"
+assert dotnet.run_project(None, ["Host.csproj"], "Api.csproj") == "Host.csproj"
+assert dotnet.run_project(None, ["A.csproj", "B.csproj"], "Api.csproj") == "Api.csproj"
+assert dotnet.run_project(None, [], None) is None
+
+with tempfile.TemporaryDirectory() as directory:
+    host = os.path.join(directory, "Host.csproj")
+    web = os.path.join(directory, "Web.csproj")
+
+    with open(host, "w", encoding="utf-8") as file:
+        file.write('<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                   '<PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.0" /></ItemGroup></Project>')
+
+    with open(web, "w", encoding="utf-8") as file:
+        file.write('<Project Sdk="Microsoft.NET.Sdk.Web"><ItemGroup>'
+                   '<PackageReference Include="Aspire.Hosting.AppHost.Analyzers" Version="1.0.0" /></ItemGroup></Project>')
+
+    assert dotnet.is_apphost(host)
+    assert not dotnet.is_apphost(web)
+
+print(f"all {len(cases) + 14} checks pass")

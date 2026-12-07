@@ -25,5 +25,6 @@ surrounding files of the project first.
 | Build, tests, warnings on changed lines | `python3 Scripts/dotnet.py verify` |
 | Warnings by code, package advisories, SDK, project list | `python3 Scripts/dotnet.py --help` |
 | A single-file C# script | `python3 Scripts/dotnet.py script --list` |
+| Start the application (the Aspire AppHost where there is one; prints its address) | `python3 Scripts/dotnet.py run` |
 | Where a symbol is used, also in NuGet packages | `python3 Scripts/find.py Symbol [--nuget]` |
 | What the running application logged | `python3 Scripts/logs.py [--grep X] [--level Warn]` |

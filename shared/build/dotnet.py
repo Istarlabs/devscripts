@@ -12,6 +12,7 @@ command line asked for permission again. Fixed paths, forced-English output, one
     python3 Scripts/dotnet.py verify --quick          build only
     python3 Scripts/dotnet.py verify --baseline       compare the warning total against master
     python3 Scripts/dotnet.py build PATH|NAME         one project on its own, also one outside the solution
+    python3 Scripts/dotnet.py run [PROJECT] [-- args] start the app: the Aspire AppHost where there is one, else the startup project
     python3 Scripts/dotnet.py warnings                warnings by code, project-level ones included
     python3 Scripts/dotnet.py warnings --code CS0168  every occurrence of one code
     python3 Scripts/dotnet.py test [--filter X]       tests only
@@ -430,6 +431,57 @@ def command_build(arguments):
         print(f"    {os.path.relpath(path, REPO)}:{line}  {code}  {text[:110]}")
 
     return 0
+
+
+ASPIRE_APPHOST = re.compile(r'Aspire\.AppHost\.Sdk|Include="Aspire\.Hosting\.AppHost"')
+
+
+def is_apphost(path):
+    """Whether the project is an Aspire AppHost: the SDK of old, or the package reference of Aspire 13 on."""
+    return bool(ASPIRE_APPHOST.search(Path(path).read_text(encoding="utf-8-sig")))
+
+
+def run_project(configured, apphosts, startup):
+    """What `run` starts without a project named: dotnet.run_project, else the one AppHost of the
+    solution (it starts everything else), else dotnet.startup_project. None when nothing says."""
+    if configured:
+        return str(configured)
+
+    if len(apphosts) == 1:
+        return apphosts[0]
+
+    return str(startup) if startup else None
+
+
+def command_run(arguments):
+    # Not captured: the application runs until Ctrl+C, and the address to open is in its first lines
+    # ("Now listening on", "Login to the dashboard at"), so they belong on the terminal.
+    if arguments.project:
+        target = build_target(arguments.project)
+    else:
+        apphosts = [path for path in solution_projects().values() if is_apphost(path)]
+        target = run_project(project.path("dotnet.run_project"), apphosts, STARTUP_PROJECT)
+
+        if target is None:
+            sys.stderr.write(f"refused: name a project, or set dotnet.run_project in {project.config_file}.\n")
+
+            return 2
+
+    passed = list(arguments.arguments)
+
+    if passed and passed[0] == "--":
+        passed = passed[1:]
+
+    # `dotnet run` for every kind of project: an AppHost that sets AspireUseCliBundle hands itself to the aspire CLI anyway,
+    # which prints the dashboard address with its login token.
+    command = ["dotnet", "run", "--project", target]
+
+    print(f"Starting {os.path.relpath(target, REPO)}, Ctrl+C stops it ...", flush=True)
+
+    try:
+        return subprocess.run(command + (["--"] + passed if passed else []), cwd=REPO, env=ENGLISH).returncode
+    except KeyboardInterrupt:
+        return 130
 
 
 def command_verify(arguments):
@@ -1775,6 +1827,13 @@ def main():
     build_one.add_argument("--property", action="append", default=[], metavar="KEY=VALUE",
                            help="An MSBuild property, repeatable")
     build_one.set_defaults(handler=command_build)
+
+    run_command = subparsers.add_parser("run", help="Start the application (the Aspire AppHost where there is one)")
+    run_command.add_argument("project", nargs="?",
+                             help="A path to a project or its folder, or a name from the solution; "
+                                  "default dotnet.run_project, the AppHost, or dotnet.startup_project")
+    run_command.add_argument("arguments", nargs=argparse.REMAINDER, help="Passed to the application unchanged")
+    run_command.set_defaults(handler=command_run)
 
     publish = subparsers.add_parser("publish", help="Verify, pack and push the package to the feed")
     publish.add_argument("--dry-run", action="store_true",
