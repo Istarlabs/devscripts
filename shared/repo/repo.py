@@ -50,6 +50,8 @@ Everything below reads --porcelain or --json and never the human-readable text.
     python3 Scripts/repo.py issue-create --title T --label bug,database --file body.md
     python3 Scripts/repo.py assign                    an assignee for anything open that lacks one
     python3 Scripts/repo.py comment 210 --file c.md   comment on an issue
+    python3 Scripts/repo.py comment-edit URL --file c.md     replace a comment's text (id or ...#issuecomment-<id>)
+    python3 Scripts/repo.py comment-delete URL        delete a comment, printing what it said - no undo
     python3 Scripts/repo.py close 94 --file c.md      comment, then close
     python3 Scripts/repo.py label "high-priority" --color d73a4a --description "..."
 
@@ -1353,6 +1355,30 @@ def command_comment(arguments):
                          message_text(arguments)))
 
 
+def comment_id(reference):
+    """The numeric id of an issue or PR comment, from the id itself or a link ending in #issuecomment-NNN."""
+    match = re.search(r"(?:issuecomment-)?(\d+)$", reference.strip())
+
+    if not match:
+        sys.exit(f"refused: '{reference}' is neither a comment id nor a link ending in #issuecomment-<id>.")
+
+    return match.group(1)
+
+
+def command_comment_edit(arguments):
+    endpoint = f"repos/{{owner}}/{{repo}}/issues/comments/{comment_id(arguments.comment)}"
+    body = json.dumps({"body": message_text(arguments)})
+    reply = json.loads(run_with_input(["gh", "api", "--method", "PATCH", endpoint, "--input", "-"], body))
+    print(reply["html_url"])
+
+
+def command_comment_delete(arguments):
+    endpoint = f"repos/{{owner}}/{{repo}}/issues/comments/{comment_id(arguments.comment)}"
+    existing = json.loads(out(["gh", "api", endpoint]))
+    run(["gh", "api", "--method", "DELETE", endpoint])
+    print(f"deleted {existing['html_url']}:\n{existing['body']}")
+
+
 def command_close(arguments):
     if arguments.file or arguments.message:
         command_comment(arguments)
@@ -2232,6 +2258,14 @@ def main():
     comment.add_argument("number", type=int)
     add_message_arguments(comment)
 
+    comment_edit = subparsers.add_parser("comment-edit", help="Replace the text of an issue or PR comment")
+    comment_edit.add_argument("comment", help="The comment's id, or its link (...#issuecomment-<id>)")
+    add_message_arguments(comment_edit)
+
+    comment_delete = subparsers.add_parser("comment-delete",
+                                           help="Delete an issue or PR comment; prints its text, which has no undo")
+    comment_delete.add_argument("comment", help="The comment's id, or its link (...#issuecomment-<id>)")
+
     close = subparsers.add_parser("close", help="Optionally comment, then close an issue")
     close.add_argument("number", type=int)
     close.add_argument("--reason", default="completed", choices=["completed", "not planned"])
@@ -2347,7 +2381,8 @@ def main():
         "issues": command_issues, "issue": command_issue, "digest": command_digest,
         "assign": command_assign,
         "issue-create": command_issue_create, "issue-edit": command_issue_edit,
-        "comment": command_comment, "close": command_close, "label": command_label,
+        "comment": command_comment, "comment-edit": command_comment_edit,
+        "comment-delete": command_comment_delete, "close": command_close, "label": command_label,
         "milestone": command_milestones, "milestone-create": command_milestone_create,
         "milestone-edit": command_milestone_edit, "milestone-close": command_milestone_close,
         "pr": command_pr, "pr-create": command_pr_create, "pr-edit": command_pr_edit,
