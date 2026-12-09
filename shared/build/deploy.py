@@ -47,6 +47,14 @@ its volumes away and starts it again empty - the first-run state:
 
     python3 Scripts/deploy.py reset --target dev
 
+Targets that are always deployed with the [deploy] host go into `together = ["dev"]` of [deploy]: a plain `deploy`
+then builds once and pushes and restarts all of them in parallel, each target's output printed as one block when it is
+done (`--alone` deploys the host only; `--target X` still deploys just X). A target with a Containerfile of its own
+builds it itself, in parallel with the rest.
+
+    python3 Scripts/deploy.py deploy             the host and every target of deploy.together
+    python3 Scripts/deploy.py deploy --alone
+
 A registry only grows: `keep_tags = 5` (a target's or [deploy]'s) makes `deploy` end with `prune`, which deletes every
 build tag but the newest five (and the floating one) and gives the disk space back with a garbage collection while the
 registry's unit (`registry_unit`, default `registry`; its volume or host directory `registry_volume`, default `registry-data`) is stopped. `prune --keep N` does it by hand, `deploy --no-prune`
@@ -216,15 +224,21 @@ def source_labels(tag):
     ]
 
 
-def build(tag):
+def build(tag, label_prefixes=()):
     command = ["podman", "build", "-f", CONTAINERFILE]
 
     for label in source_labels(tag):
         command += ["--label", label]
 
+    # One build serving several targets carries each target's own labels, so `status --target X` can still read them.
+    for prefix in label_prefixes:
+        if prefix != LABEL_PREFIX:
+            for label in source_labels(tag)[3:]:
+                command += ["--label", label.replace(f"{LABEL_PREFIX}.", f"{prefix}.", 1)]
+
     command += ["-t", reference(tag), "-t", reference(FLOATING_TAG), CONTEXT]
 
-    print(f"building {reference(tag)} ...")
+    print(f"building {reference(tag)} ...", flush=True)
     run(command, capture=False)
 
 
@@ -361,9 +375,87 @@ def restart(expected_tag):
     print("healthy")
 
 
-def command_deploy(arguments):
+def target_value(target, key, default=None):
+    """A deploy setting as another target sees it; None is the [deploy] block itself."""
+    missing = object()
+    value = project.get(f"deploy.targets.{target}.{key}", missing) if target else missing
+
+    return project.get(f"deploy.{key}", default) if value is missing else value
+
+
+def deploy_together(arguments, targets):
+    """The [deploy] host and every target of `together`, at the same time, from as few builds as possible.
+
+    Each target runs as its own `deploy --target X` process, because every setting of this script is fixed per target
+    at import. A target with the default Containerfile gets the image built here (--from-image) instead of building it
+    again; one with a Containerfile of its own builds it itself. Pruning waits until all of them are done: the targets
+    usually share one registry, and its garbage collection stops it.
+    """
+    unknown = [target for target in targets if project.get(f"deploy.targets.{target}") is None]
+
+    if unknown:
+        refuse(f"deploy.together names {', '.join(unknown)}, which {project.config_file} has no [deploy.targets.X] for")
+
+    everyone = [None, *targets]
+    tunnels = [target_value(target, "tunnel").split(":")[0] for target in everyone if target_value(target, "tunnel")]
+
+    if len(tunnels) != len(set(tunnels)):
+        refuse("two targets of deploy.together open a tunnel on the same local port; give them different ones")
+
+    shared = [target for target in everyone if target_value(target, "containerfile") == target_value(None, "containerfile")]
     tag = build_tag()
-    build(tag)
+    build(tag, [target_value(target, "label_prefix", target_value(target, "unit") or target_value(target, "service"))
+                for target in shared])
+
+    shim = os.path.join(SCRIPTS, "deploy.py")
+    processes = {}
+
+    for target in everyone:
+        command = [sys.executable, shim, "deploy", "--no-prune"]
+        command += ["--target", target] if target else []
+        command += ["--from-image", reference(tag)] if target in shared else []
+        command += ["--no-restart"] if arguments.no_restart else []
+        processes[target or "default"] = subprocess.Popen(command, cwd=REPO, text=True, stdout=subprocess.PIPE,
+                                                          stderr=subprocess.STDOUT)
+
+    print(f"deploying {', '.join(processes)} in parallel ...")
+    failed = []
+
+    # Read one after the other: each prints its block once it has finished, instead of the lines of all of them
+    # interleaved. The others keep running meanwhile; their output waits in the pipe.
+    for name, process in processes.items():
+        output, _ = process.communicate()
+
+        for line in output.splitlines():
+            print(f"[{name}] {line}")
+
+        if process.returncode != 0:
+            failed.append(name)
+
+    if not arguments.no_prune:
+        for target in everyone:
+            if target_value(target, "keep_tags") is not None:
+                run([sys.executable, shim, "prune"] + (["--target", target] if target else []), capture=False, check=False)
+
+    if failed:
+        refuse(f"deploy failed for {', '.join(failed)}")
+
+
+def command_deploy(arguments):
+    together = project.get("deploy.together") or []
+
+    if not TARGET and not arguments.alone and not arguments.no_push and not arguments.from_image and together:
+        deploy_together(arguments, together)
+        return
+
+    tag = build_tag()
+
+    if arguments.from_image:
+        # Built once by deploy_together for several targets: only this target's names are added to it.
+        tag = arguments.from_image.rsplit(":", 1)[1]
+        run(["podman", "tag", arguments.from_image, reference(tag), reference(FLOATING_TAG)])
+    else:
+        build(tag)
 
     if arguments.no_push:
         print(f"built {reference(tag)} (not pushed)")
@@ -595,6 +687,9 @@ def main():
     deploy.add_argument("--no-push", action="store_true", help="build only, leave the registry alone")
     deploy.add_argument("--no-restart", action="store_true", help="push, but leave the server running what it runs")
     deploy.add_argument("--no-prune", action="store_true", help="leave the old tags in the registry (keep_tags)")
+    deploy.add_argument("--alone", action="store_true",
+                        help="only the [deploy] host, not the targets of deploy.together")
+    deploy.add_argument("--from-image", help=argparse.SUPPRESS)
     deploy.set_defaults(function=command_deploy)
 
     reset = commands.add_parser("reset", help="compose target: drop the stack and its volumes, start it again empty",
