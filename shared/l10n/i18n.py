@@ -28,14 +28,24 @@ install.py tells the two worlds apart - a .NET project has no use for a shim of 
     [i18n]
     domain = "kurodlg"          # the .pot/.po basename; the same name setApplicationDomain() takes
     languages = ["de"]          # what to carry, without the source language
-    flavour = "kde"             # optional: "kde" (the default) or "rust"
+    flavour = "kde"             # optional: "kde" (the default), "rust" or "slint"
     sources = ["src"]           # optional, defaults to src/
     po_dir = "po"               # optional
+    po_subdir = "LC_MESSAGES"   # optional: <po_dir>/<lang>/<po_subdir>/<domain>.po, as Slint expects
+    extract_args = []           # optional: passed to the extractor as they are
     bugs_address = "..."        # optional, goes into the .pot header
 
 `flavour = "rust"` reads .rs files instead, with xgettext's own Rust parser - gettext 0.26 knows the
 gettext-rs family by name, so there is no keyword list to keep. A Rust crate also has no
 `ki18n_install(po)`: `rust.py install` compiles the .po files and puts the .mo where gettext looks.
+
+`flavour = "slint"` reads the `@tr()` calls in .slint files. xgettext does not know the language, so
+the extraction goes through Slint's own `slint-tr-extractor` (`cargo install slint-tr-extractor`).
+Slint bundles the .po files into the binary at build time (`with_bundled_translations`), looking for
+`<lang>/LC_MESSAGES/<domain>.po`: set `po_subdir = "LC_MESSAGES"` and `po_dir` to that folder.
+The extractor files every string under its component's name as msgctxt unless told otherwise; a
+build.rs with `DefaultTranslationContext::None` needs
+`extract_args = ["--no-default-translation-context"]`, or every existing translation turns fuzzy.
 """
 import argparse
 import os
@@ -52,6 +62,8 @@ DOMAIN = project.require("i18n.domain")
 LANGUAGES = project.get("i18n.languages", [])
 SOURCES = project.get("i18n.sources", ["src"])
 PO_DIR = REPO / project.get("i18n.po_dir", "po")
+PO_SUBDIR = project.get("i18n.po_subdir", "")
+EXTRACT_ARGS = project.get("i18n.extract_args", [])
 POT = PO_DIR / f"{DOMAIN}.pot"
 
 HOLDER = project.get("spdx.holder", "")
@@ -85,6 +97,7 @@ FLAVOURS = {
     "kde": ((".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx", ".qml"),
             ["-C", "--kde"] + [f"--keyword={keyword}" for keyword in KDE_KEYWORDS]),
     "rust": ((".rs",), ["--language=Rust"]),
+    "slint": ((".slint",), None),  # not xgettext: slint-tr-extractor, see extract()
 }
 
 if FLAVOUR not in FLAVOURS:
@@ -111,7 +124,7 @@ def run(command):
 
 
 def po_file(language):
-    return PO_DIR / language / f"{DOMAIN}.po"
+    return PO_DIR / language / PO_SUBDIR / f"{DOMAIN}.po"
 
 
 def source_files():
@@ -135,7 +148,6 @@ def without_creation_date(text):
 
 
 def extract(quiet=False):
-    require_tools("xgettext")
     files = source_files()
 
     if not files:
@@ -144,22 +156,14 @@ def extract(quiet=False):
     PO_DIR.mkdir(parents=True, exist_ok=True)
     written = PO_DIR / f"{DOMAIN}.pot.new"
 
-    command = [
-        "xgettext",
-        "--from-code=UTF-8",
-        "-ci18n",  # a `// i18n: ...` comment above a call is a note to the translator
-        "--sort-by-file",
-        f"--package-name={project.name}",
-        f"--output={written}",
-    ] + XGETTEXT_FLAGS
+    if XGETTEXT_FLAGS is None:
+        require_tools("slint-tr-extractor")
+        command = ["slint-tr-extractor", f"--package-name={project.name}", "-o", str(written)]
+    else:
+        require_tools("xgettext")
+        command = xgettext_command(written)
 
-    if HOLDER:
-        command.append(f"--copyright-holder={HOLDER}")
-
-    if BUGS_ADDRESS:
-        command.append(f"--msgid-bugs-address={BUGS_ADDRESS}")
-
-    result = run(command + files)
+    result = run(command + EXTRACT_ARGS + files)
 
     if result.returncode != 0:
         written.unlink(missing_ok=True)
@@ -182,6 +186,25 @@ def extract(quiet=False):
         print(f"  {POT.relative_to(REPO)} written, {statistics(POT)}")
 
     return True
+
+
+def xgettext_command(written):
+    command = [
+        "xgettext",
+        "--from-code=UTF-8",
+        "-ci18n",  # a `// i18n: ...` comment above a call is a note to the translator
+        "--sort-by-file",
+        f"--package-name={project.name}",
+        f"--output={written}",
+    ] + XGETTEXT_FLAGS
+
+    if HOLDER:
+        command.append(f"--copyright-holder={HOLDER}")
+
+    if BUGS_ADDRESS:
+        command.append(f"--msgid-bugs-address={BUGS_ADDRESS}")
+
+    return command
 
 
 def merge(languages):
