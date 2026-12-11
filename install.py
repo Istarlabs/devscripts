@@ -203,7 +203,7 @@ env_prefix = "{prefix}"
 # [i18n]                            # Qt/KDE or Rust: gettext .pot and .po under po/
 # domain = "{lower}"
 # languages = ["de"]
-# flavour = "kde"                   # "rust" reads .rs instead of C++ sources
+# flavour = "kde"                   # "rust" reads .rs, "slint" .slint; a list extracts several into one .pot
 
 # [istarnova]                       # uses Istarnova.EfCore / Blazor / Blazor.FluentUI / AspNetCore: brings the
 # raw_grid_baseline = 0             # blazor-ui and data-layer skills, a skill map, and the raw-grid check
