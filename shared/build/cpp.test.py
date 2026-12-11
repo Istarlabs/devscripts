@@ -102,4 +102,11 @@ assert finding["text"] == 'Member "index" not found on type "QQuickItem"', findi
 assert cpp.QMLLINT_FINDING.match("Error: src/qml/B.qml:1:1: Expected token `}'")["category"] is None
 assert cpp.QMLLINT_FINDING.match("Info: Did you mean \"icon\"?") is None
 
+# `run`'s PATH: `~` and relative entries resolved, the configured ones first and in order, the old PATH behind them;
+# nothing to add leaves PATH as it was.
+assert cpp.run_directories(["~/x/target/debug", "tools/bin", "/abs"], "/repo") == [
+    os.path.expanduser("~/x/target/debug"), "/repo/tools/bin", "/abs"]
+assert cpp.prepend_path(["/a", "/b"], {"PATH": "/usr/bin", "HOME": "/h"}) == {"PATH": "/a:/b:/usr/bin", "HOME": "/h"}
+assert cpp.prepend_path([], {"PATH": "/usr/bin"}) == {"PATH": "/usr/bin"}
+
 print("ok")

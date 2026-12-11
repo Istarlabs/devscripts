@@ -255,6 +255,9 @@ install_root = "~/.local"
 # A reader of files from outside: `verify` also runs the tests under ASan and UBSan (a second build).
 # sanitize = true
 # sanitize_suppressions = "Scripts/lsan.supp"
+# `run` puts these in front of PATH: a helper program's build output instead of the installed one.
+# [cpp.run]
+# path = ["~/dev/projects/rust/helper/target/debug"]
 # [cpp.service_menu]
 # source = "dolphin/{lower}.desktop"
 # target = "~/.local/share/kio/servicemenus/{lower}.desktop"
