@@ -25,7 +25,9 @@ and asking for permission again on every unique command line.
                                                      is true, or with --sanitize
     python3 Scripts/cpp.py fuzz [TARGET]             libFuzzer with the sanitizers over the [cpp.fuzz] targets;
                                                      --seconds N, --reproduce FILE for one input
-    python3 Scripts/cpp.py run -- --help             the built binary, arguments passed through
+    python3 Scripts/cpp.py run -- --help             the built binary, arguments passed through; [cpp.run] path
+                                                     (and --path DIR) go in front of PATH, --installed leaves
+                                                     the configured ones out
     python3 Scripts/cpp.py install                   cmake --install, and a desktop entry too when
                                                      [cpp.service_menu] names one
     python3 Scripts/cpp.py uninstall [--dry-run]     remove what install wrote (install_manifest.txt), e.g.
@@ -90,6 +92,10 @@ SERVICE_MENU = os.path.expanduser(project.get("cpp.service_menu.target", ""))
 # The chezmoi-managed collection the machine's other menus are kept in. Installing without copying
 # there is how three menus ended up with fixes only the installed copy had.
 MENU_COLLECTION = os.path.expanduser(project.get("cpp.service_menu.collection", ""))
+
+# Directories `run` puts in front of PATH: the build output of a helper program the binary starts, so it talks to the
+# helper being worked on rather than the installed one. `run --installed` leaves them out.
+RUN_PATH = project.get("cpp.run.path", [])
 
 SOURCE_SUFFIXES = tuple(project.get("cpp.source_suffixes",
                                     [".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx"]))
@@ -924,7 +930,29 @@ def command_fuzz(arguments):
     return status
 
 
+def run_directories(directories, root):
+    """`directories` as absolute paths: `~` expanded, a relative one taken from the repository root."""
+    return [os.path.normpath(os.path.join(root, os.path.expanduser(directory))) for directory in directories]
+
+
+def prepend_path(directories, environment):
+    """A copy of `environment` whose PATH starts with `directories`, in their order."""
+    if not directories:
+        return dict(environment)
+
+    return {**environment, "PATH": os.pathsep.join([*directories, environment.get("PATH", "")])}
+
+
 def command_run(arguments):
+    directories = run_directories([*([] if arguments.installed else RUN_PATH), *arguments.path], REPO)
+    missing = [directory for directory in directories if not os.path.isdir(directory)]
+
+    # A directory that is not there would quietly fall through to the installed program: the very thing this
+    # is meant to avoid.
+    if missing:
+        sys.exit(f"refused: {', '.join(missing)} does not exist - build what it should hold first, "
+                 f"or run with --installed.")
+
     status = command_build(argparse.Namespace(debug=arguments.debug, clean=False))
 
     if status != 0:
@@ -946,9 +974,12 @@ def command_run(arguments):
     # Not captured: this is a program with a user in front of it, so its output belongs on the
     # terminal as it happens rather than in one block at the end. The flush is what keeps the build
     # lines above it - they are buffered here, while the child writes to the terminal directly.
+    for directory in directories:
+        print(f"PATH starts with {directory}")
+
     sys.stdout.flush()
 
-    return subprocess.run([target, *passed], cwd=REPO, env=os.environ).returncode
+    return subprocess.run([target, *passed], cwd=REPO, env=prepend_path(directories, os.environ)).returncode
 
 
 def command_install(arguments):
@@ -1448,6 +1479,10 @@ def main():
 
     run_command = subparsers.add_parser("run", help="Build, then run the binary with the arguments passed through")
     run_command.add_argument("--debug", action="store_true", help="Build Debug first")
+    run_command.add_argument("--path", action="append", default=[], metavar="DIR",
+                             help="Put DIR in front of PATH, after [cpp.run] path (repeatable)")
+    run_command.add_argument("--installed", action="store_true",
+                             help="Leave [cpp.run] path out: the helpers come from the installed PATH")
     run_command.add_argument("arguments", nargs=argparse.REMAINDER, help="Passed to the binary unchanged")
     run_command.set_defaults(handler=command_run)
 
