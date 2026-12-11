@@ -28,11 +28,12 @@ install.py tells the two worlds apart - a .NET project has no use for a shim of 
     [i18n]
     domain = "kurodlg"          # the .pot/.po basename; the same name setApplicationDomain() takes
     languages = ["de"]          # what to carry, without the source language
-    flavour = "kde"             # optional: "kde" (the default), "rust" or "slint"
+    flavour = "kde"             # optional: "kde" (the default), "rust" or "slint", or a list of them
     sources = ["src"]           # optional, defaults to src/
     po_dir = "po"               # optional
     po_subdir = "LC_MESSAGES"   # optional: <po_dir>/<lang>/<po_subdir>/<domain>.po, as Slint expects
-    extract_args = []           # optional: passed to the extractor as they are
+    extract_args = []           # optional: passed to the extractor as they are; with several
+                                # flavours a table, one list per flavour ({ slint = [...] })
     bugs_address = "..."        # optional, goes into the .pot header
 
 `flavour = "rust"` reads .rs files instead, with xgettext's own Rust parser - gettext 0.26 knows the
@@ -46,6 +47,10 @@ Slint bundles the .po files into the binary at build time (`with_bundled_transla
 The extractor files every string under its component's name as msgctxt unless told otherwise; a
 build.rs with `DefaultTranslationContext::None` needs
 `extract_args = ["--no-default-translation-context"]`, or every existing translation turns fuzzy.
+
+A list of flavours (`flavour = ["slint", "rust"]`) extracts each from the files under `sources` that
+have its suffixes, and concatenates the results into the one .pot: a Slint app whose Rust side builds
+messages of its own keeps both in the same .po files.
 """
 import argparse
 import os
@@ -69,7 +74,8 @@ POT = PO_DIR / f"{DOMAIN}.pot"
 HOLDER = project.get("spdx.holder", "")
 BUGS_ADDRESS = project.get("i18n.bugs_address", "")
 
-FLAVOUR = project.get("i18n.flavour", "kde")
+FLAVOUR_SETTING = project.get("i18n.flavour", "kde")
+FLAVOUR_NAMES = FLAVOUR_SETTING if isinstance(FLAVOUR_SETTING, list) else [FLAVOUR_SETTING]
 
 # This machine's gettext speaks German, and `status` reads msgfmt's counts back out of its output.
 ENV = {**os.environ, "LC_ALL": "C"}
@@ -100,10 +106,22 @@ FLAVOURS = {
     "slint": ((".slint",), None),  # not xgettext: slint-tr-extractor, see extract()
 }
 
-if FLAVOUR not in FLAVOURS:
-    sys.exit(f"refused: i18n.flavour is {FLAVOUR!r}, known are {', '.join(sorted(FLAVOURS))}.")
+for flavour_name in FLAVOUR_NAMES:
+    if flavour_name not in FLAVOURS:
+        sys.exit(f"refused: i18n.flavour has {flavour_name!r}, known are {', '.join(sorted(FLAVOURS))}.")
 
-SOURCE_SUFFIXES, XGETTEXT_FLAGS = FLAVOURS[FLAVOUR]
+SOURCE_SUFFIXES = tuple(suffix for name in FLAVOUR_NAMES for suffix in FLAVOURS[name][0])
+
+
+def extract_args(flavour_name):
+    """The extra extractor flags for one flavour: a plain list applies to the only flavour there is."""
+    if isinstance(EXTRACT_ARGS, dict):
+        return EXTRACT_ARGS.get(flavour_name, [])
+
+    if len(FLAVOUR_NAMES) > 1 and EXTRACT_ARGS:
+        refuse("with several flavours, i18n.extract_args is a table: { flavour = [...] }.")
+
+    return EXTRACT_ARGS
 
 
 def refuse(message):
@@ -127,7 +145,7 @@ def po_file(language):
     return PO_DIR / language / PO_SUBDIR / f"{DOMAIN}.po"
 
 
-def source_files():
+def source_files(suffixes=SOURCE_SUFFIXES):
     """Every translatable source, in a stable order so the .pot does not reshuffle between runs."""
     found = []
 
@@ -137,7 +155,7 @@ def source_files():
         if not root.is_dir():
             refuse(f"{root} does not exist - check i18n.sources in {project.config_file}.")
 
-        found += [path for path in root.rglob("*") if path.suffix in SOURCE_SUFFIXES]
+        found += [path for path in root.rglob("*") if path.suffix in suffixes]
 
     return sorted(str(path.relative_to(REPO)) for path in found)
 
@@ -155,20 +173,47 @@ def extract(quiet=False):
 
     PO_DIR.mkdir(parents=True, exist_ok=True)
     written = PO_DIR / f"{DOMAIN}.pot.new"
+    parts = []
 
-    if XGETTEXT_FLAGS is None:
-        require_tools("slint-tr-extractor")
-        command = ["slint-tr-extractor", f"--package-name={project.name}", "-o", str(written)]
-    else:
-        require_tools("xgettext")
-        command = xgettext_command(written)
+    for flavour_name in FLAVOUR_NAMES:
+        suffixes, flags = FLAVOURS[flavour_name]
+        flavour_files = source_files(suffixes)
 
-    result = run(command + EXTRACT_ARGS + files)
+        if not flavour_files:
+            continue
 
-    if result.returncode != 0:
-        written.unlink(missing_ok=True)
-        sys.stderr.write(result.stderr)
-        sys.exit(1)
+        part = written if len(FLAVOUR_NAMES) == 1 else PO_DIR / f"{DOMAIN}.{flavour_name}.pot.new"
+        parts.append(part)
+
+        if flags is None:
+            require_tools("slint-tr-extractor")
+            command = ["slint-tr-extractor", f"--package-name={project.name}", "-o", str(part)]
+        else:
+            require_tools("xgettext")
+            command = xgettext_command(part, flags)
+
+        result = run(command + extract_args(flavour_name) + flavour_files)
+
+        if result.returncode != 0:
+            for leftover in parts:
+                leftover.unlink(missing_ok=True)
+            sys.stderr.write(result.stderr)
+            sys.exit(1)
+
+    # xgettext writes nothing at all for sources without a single marked string.
+    parts = [part for part in parts if part.is_file()]
+
+    if len(FLAVOUR_NAMES) > 1:
+        require_tools("msgcat")
+        result = run(["msgcat", "--use-first", f"--output-file={written}"] + [str(part) for part in parts])
+
+        for part in parts:
+            part.unlink(missing_ok=True)
+
+        if result.returncode != 0:
+            written.unlink(missing_ok=True)
+            sys.stderr.write(result.stderr)
+            sys.exit(1)
 
     # Rewriting the file when only its timestamp moved would put a diff in front of anyone who runs
     # this, and a diff that says nothing is one people learn to commit without reading.
@@ -188,7 +233,7 @@ def extract(quiet=False):
     return True
 
 
-def xgettext_command(written):
+def xgettext_command(written, flags):
     command = [
         "xgettext",
         "--from-code=UTF-8",
@@ -196,7 +241,7 @@ def xgettext_command(written):
         "--sort-by-file",
         f"--package-name={project.name}",
         f"--output={written}",
-    ] + XGETTEXT_FLAGS
+    ] + flags
 
     if HOLDER:
         command.append(f"--copyright-holder={HOLDER}")
