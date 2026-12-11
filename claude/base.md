@@ -74,6 +74,7 @@ X11 package in an rpm's `requires`. A program that needs X11 to start is a bug.
 | Godot | `project.godot`: `display/display_server/driver.linuxbsd="wayland"`; the desktop renderer (Forward+ or Mobile) is Vulkan. Compatibility (OpenGL) only where a platform needs it, as `rendering_method.mobile` |
 | Avalonia 12 | `Avalonia.Wayland` and `.UseWaylandWithFallback()` after `.UsePlatformDetect()` (PersonalMediRecords' TranslationEditor). Its Wayland backend renders through EGL: there is no Vulkan to choose |
 | Rust (winit, wgpu) | the `wayland` feature, without `x11` where the crate allows; wgpu chooses Vulkan on Linux by itself |
+| Slint | `backend-winit-wayland` with `renderer-femtovg-wgpu` (istar-devtools): Slint drops wgpu's GL backend for it, so Linux renders through Vulkan, Windows through DX12/Vulkan. It has no fallback, and none is added: a machine without Vulkan is not a target. Plain `renderer-femtovg` is OpenGL only; `renderer-skia-vulkan` works too but pulls in Skia |
 
 ## Workflow
 
