@@ -240,6 +240,8 @@ solution = "{solution}"
     "rust": '''[rust]
 binary = "{lower}"
 install_root = "~/.local"
+# An About page that shows the dependency licences: `rust.py licenses` writes it, `verify` checks it.
+# licenses = "app_licenses.json"
 # [rust.service_menu]
 # definitions = ["dolphin/{lower}.menu.toml"]
 # directory = "~/.local/share/kio/servicemenus"

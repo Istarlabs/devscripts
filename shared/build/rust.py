@@ -19,6 +19,9 @@ again on every unique command line. Fixed flags, JSON diagnostics, one command.
     python3 Scripts/rust.py packages --vulnerable     cargo audit, advisories in the lock file
     python3 Scripts/rust.py packages --outdated       cargo outdated
     python3 Scripts/rust.py packages --info anyhow    what crates.io has on one crate
+    python3 Scripts/rust.py licenses                  write the dependency licence list the app shows
+                                                      ([rust] licenses = "app_licenses.json")
+    python3 Scripts/rust.py licenses --check          only report whether that file is stale
     python3 Scripts/rust.py crates                    the workspace members, edition and MSRV
     python3 Scripts/rust.py toolchain                 rustc, cargo, components, what is pinned
     python3 Scripts/rust.py run -- --analyze-only FILE    cargo run, arguments passed through
@@ -82,6 +85,11 @@ SERVICE_MENU_GENERATORS = project.get("rust.service_menu.generators", [])
 I18N_DOMAIN = project.get("i18n.domain", "")
 I18N_LANGUAGES = project.get("i18n.languages", [])
 PO_DIR = project.root / project.get("i18n.po_dir", "po")
+
+# The dependency licences an app embeds and shows (an About page), as `cargo license --json` writes
+# them. Opt-in: without the key there is no such file. Only the host platform's dependencies - the
+# list then matches the binary built here, and a Windows build regenerates it on Windows.
+LICENSES_FILE = project.get("rust.licenses", "")
 
 # Colour codes in a captured stream are noise in every parser downstream, and the JSON message
 # format carries the rendered text with them unless this is set.
@@ -198,7 +206,10 @@ def command_verify(arguments):
     if formatting != 0:
         return formatting
 
-    return check_spdx(arguments)
+    spdx_result = check_spdx(arguments)
+    licenses_result = command_licenses(argparse.Namespace(check=True))
+
+    return spdx_result or licenses_result
 
 
 def check_formatting(arguments):
@@ -361,6 +372,63 @@ def command_fmt(arguments):
         return check_formatting(argparse.Namespace(no_fmt_check=False))
 
     return subprocess.run(["cargo", "fmt"], cwd=REPO, env=ENV).returncode
+
+
+def host_triple():
+    completed = run(["rustc", "-vV"])
+
+    return next(line.split(":", 1)[1].strip() for line in completed.stdout.splitlines()
+                if line.startswith("host:"))
+
+
+def command_licenses(arguments):
+    """Write (or with --check, compare) the licence list of every dependency the host build uses."""
+    if not LICENSES_FILE:
+        if arguments.check:
+            return 0
+
+        print('refused: no [rust] licenses = "<file>" in Scripts/project.toml')
+
+        return 1
+
+    if not cargo_subcommand("license"):
+        print("cargo license is not installed: cargo install cargo-license")
+
+        return 1
+
+    target = project.root / LICENSES_FILE
+    completed = run(["cargo", "license", "--json", "--avoid-dev-deps", "--filter-platform", host_triple()])
+
+    if completed.returncode != 0:
+        print(completed.stderr.strip())
+
+        return completed.returncode
+
+    # Re-serialised so the file diffs line by line; cargo license writes one long line.
+    text = json.dumps(json.loads(completed.stdout), indent=2, ensure_ascii=False) + "\n"
+    current = target.read_text(encoding="utf-8") if target.exists() else ""
+
+    if arguments.check:
+        print(f"\nChecking {LICENSES_FILE} ...")
+
+        if text == current:
+            print("  up to date")
+
+            return 0
+
+        print("  stale - python3 Scripts/rust.py licenses rewrites it")
+
+        return 1
+
+    if text == current:
+        print(f"{LICENSES_FILE} already up to date")
+
+        return 0
+
+    target.write_text(text, encoding="utf-8")
+    print(f"{LICENSES_FILE}: {len(json.loads(text))} crate(s) written")
+
+    return 0
 
 
 def cargo_subcommand(name):
@@ -707,6 +775,10 @@ def main():
     install.add_argument("-p", "--package", metavar="NAME",
                          help="Install another workspace member's binary instead of the project's own")
     install.set_defaults(handler=command_install)
+
+    licenses = subparsers.add_parser("licenses", help="Write the dependency licence list ([rust] licenses)")
+    licenses.add_argument("--check", action="store_true", help="Only report whether the file is stale")
+    licenses.set_defaults(handler=command_licenses)
 
     subparsers.add_parser("crates", help="Workspace members with edition and MSRV") \
         .set_defaults(handler=command_crates)
