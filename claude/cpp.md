@@ -69,4 +69,5 @@ A new minor or major is a change of that line, which starts the count at 0 again
 | Format | `python3 Scripts/cpp.py format [--check]` |
 | Run the built binary | `python3 Scripts/cpp.py run -- ARGS` |
 | Install into the configured prefix | `python3 Scripts/cpp.py install` |
+| Required libraries that are not installed | `python3 Scripts/cpp.py deps [--install]` |
 | Compiler, CMake, what was found | `python3 Scripts/cpp.py toolchain` |

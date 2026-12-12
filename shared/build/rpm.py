@@ -67,6 +67,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+import cmakedeps
 from project import project
 
 OUTPUT = Path.home() / ".cache" / "devscripts" / "rpm"
@@ -310,7 +311,10 @@ def stage_files(stage, meta, config):
     for command in config.get("build", []):
         command = command.format(stage=shlex.quote(str(stage)), version=meta["version"])
         print(f"$ {command}", flush=True)
-        run(command, shell=True, cwd=project.root)
+        completed = subprocess.run(command, shell=True, cwd=project.root)
+        if completed.returncode != 0:
+            hint = cmakedeps.hint(str(project.root)) if "cmake" in command else ""
+            sys.exit(f"refused: `{command}` failed with exit code {completed.returncode}{hint}")
 
     for source, target in config.get("files", {}).items():
         origin = project.root / source

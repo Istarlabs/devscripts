@@ -34,6 +34,8 @@ and asking for permission again on every unique command line.
                                                      once the program comes from rpm-repo.system
     python3 Scripts/cpp.py package                  an RPM through CPack (Release, /usr), in <build_dir>/package
     python3 Scripts/cpp.py toolchain                compiler, cmake, standard, what was found
+    python3 Scripts/cpp.py deps [--install]         the libraries the CMake files require and no installed RPM
+                                                     provides; --install gets them with sudo dnf install
     python3 Scripts/cpp.py kde                      the KDE libraries on this machine: usable now, missing
                                                      their -devel, QML-only; * marks what this project uses
     python3 Scripts/cpp.py android build             a debug .apk with the Qt for Android toolchain, [android] in project.toml
@@ -57,6 +59,7 @@ import argparse
 import collections
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -64,6 +67,7 @@ import time
 from pathlib import Path
 
 import android
+import cmakedeps
 import gitdiff
 import kdelibs
 import repo
@@ -146,6 +150,10 @@ def configure(build_dir=BUILD_DIR, args=None, build_type=None, environment=None)
 
     if completed.returncode != 0:
         sys.stderr.write((completed.stderr or completed.stdout).strip() + "\n")
+
+        if environment is None:  # another toolchain's libraries do not come from this system's packages
+            sys.stderr.write(cmakedeps.hint(REPO, BUILD_DIR))
+
         sys.exit(completed.returncode)
 
 
@@ -1185,6 +1193,35 @@ def command_toolchain(_arguments):
     return 0
 
 
+def command_deps(arguments):
+    if not shutil.which("rpm"):
+        sys.exit("refused: rpm not found - deps asks the RPM database what is installed")
+
+    required = cmakedeps.project_requirements(REPO, BUILD_DIR)
+    missing = cmakedeps.missing(required)
+
+    if missing and arguments.install:
+        command = cmakedeps.install_command(missing)
+        print(f"$ {shlex.join(command)}", flush=True)
+        subprocess.run(command)
+        missing = cmakedeps.missing(required)
+
+    if not missing:
+        print(f"all {len(required)} required libraries are installed")
+
+        return 0
+
+    print(f"{len(missing)} of {len(required)} required libraries not installed:")
+
+    for capability in missing:
+        print(f"  {capability}")
+
+    if not arguments.install:
+        print("\npython3 Scripts/cpp.py deps --install")
+
+    return 1
+
+
 def command_kde(_arguments):
     print(kdelibs.report(REPO))
 
@@ -1499,6 +1536,10 @@ def main():
 
     subparsers.add_parser("toolchain", help="Compiler, cmake, standard and what find_package found") \
         .set_defaults(handler=command_toolchain)
+
+    deps = subparsers.add_parser("deps", help="The libraries the CMake files require that are not installed")
+    deps.add_argument("--install", action="store_true", help="Install them: sudo dnf install, which asks first")
+    deps.set_defaults(handler=command_deps)
 
     subparsers.add_parser("kde", help="The KDE libraries on this machine, and which this project uses") \
         .set_defaults(handler=command_kde)
