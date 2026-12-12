@@ -79,7 +79,7 @@ def used_packages(cmake_text):
     used = set()
 
     for name, rest in FIND_PACKAGE.findall(cmake_text):
-        if name in ("KF6", "KPim6", "Plasma") and "COMPONENTS" in rest.upper():
+        if name in ("Qt6", "KF6", "KPim6", "Plasma") and "COMPONENTS" in rest.upper():
             words = rest.split()
             components = words[words.index("COMPONENTS") + 1:] if "COMPONENTS" in words else []
             used.update(name + word for word in components
