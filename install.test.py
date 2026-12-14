@@ -175,6 +175,31 @@ def check_claude_md(base, shared):
     check("no second file appears beside it", (manual / ".claude" / "CLAUDE.md").exists(), False)
 
 
+def check_single_skill(base):
+    print("--skill:")
+    project = base / "single"
+    project.mkdir()
+
+    def run(*arguments):
+        return subprocess.run([sys.executable, str(pathlib.Path(install.__file__).resolve()), str(project), *arguments],
+                              capture_output=True, text=True)
+
+    def files():
+        return sorted(path.relative_to(project).as_posix() for path in project.rglob("*") if path.is_file())
+
+    check("an unknown name is refused", (run("--skill", "ux,nope").returncode, files()), (1, []))
+    check("an empty name is refused", (run("--skill", "").returncode, files()), (1, []))
+    check("it does not mix with --claude", (run("--skill", "ux", "--claude").returncode, files()), (2, []))
+    check("a gated skill installs when named", run("--skill", "i18n").returncode, 0)
+    check("only that skill is written, no shims and no project.toml", files(),
+          [".claude/skills/.installed.json", ".claude/skills/i18n/SKILL.md"])
+
+    untouched = project / ".claude" / "skills" / "i18n" / "SKILL.md"
+    untouched.write_text("older\n", encoding="utf-8")
+    run("--skill", "ux")
+    check("another installed skill is left alone", untouched.read_text(encoding="utf-8"), "older\n")
+
+
 def main():
     with tempfile.TemporaryDirectory() as folder:
         base = pathlib.Path(folder)
@@ -217,6 +242,7 @@ def main():
         check_hooks(base)
         check_resolution(base)
         check_claude_md(base, shared)
+        check_single_skill(base)
 
     if FAILURES:
         print(f"\n{len(FAILURES)} failed")

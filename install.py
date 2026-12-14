@@ -7,6 +7,7 @@
     python3 ~/dev/tools/devscripts/install.py ~/dev/projects/dotnet/Something
     python3 ~/dev/tools/devscripts/install.py . --only dotnet,find,repo
     python3 ~/dev/tools/devscripts/install.py . --skills
+    python3 ~/dev/tools/devscripts/install.py . --skill ux,i18n
     python3 ~/dev/tools/devscripts/install.py . --claude
 
 It writes one shim per script into the project's Scripts/ folder, so `python3 Scripts/dotnet.py`
@@ -23,6 +24,9 @@ the summary, so replacing it stays a decision rather than an accident. --force o
 and hooks look for DEVSCRIPTS first, then ~/dev/tools/devscripts, then .devscripts: here the live
 checkout is used, a contributor or CI gets the pinned one (`git submodule update --init`, or
 `actions/checkout` with `submodules: true`).
+
+--skill writes the named skills and nothing else: no shims, no Scripts/, no project.toml. It asks no
+project.toml block either - naming a skill is the decision.
 
 --claude is everything Claude Code reads in a project: the skills (as --skills), the hooks that apply,
 entered into .claude/settings.json, and a first .claude/CLAUDE.md that imports the guideline blocks of
@@ -337,7 +341,7 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def install_skills(root, blocks, force=False):
+def install_skills(root, blocks, force=False, only=None):
     """Copy the shared skills in, each with the project's own appendix pasted on the end.
 
     A skill cannot be a shim - Claude Code reads .claude/skills/*/SKILL.md off disk - so this is a
@@ -356,6 +360,8 @@ def install_skills(root, blocks, force=False):
     missing one: `localization` states that every .resx is generated from JSON and must never be
     hand-edited, which in a gettext project is four confident instructions about files that do not
     exist. An unsuitable skill is not read sceptically, it is followed.
+
+    `only` names the skills to write instead, and the gate does not apply to them.
     """
     source = SHARED / "skills"
 
@@ -369,7 +375,10 @@ def install_skills(root, blocks, force=False):
     for skill in sorted(path for path in source.iterdir() if (path / "SKILL.md").is_file()):
         required = SKILL_BLOCKS.get(skill.name)
 
-        if required is not None and required not in blocks:
+        if only is not None:
+            if skill.name not in only:
+                continue
+        elif required is not None and required not in blocks:
             continue
 
         text = (skill / "SKILL.md").read_text(encoding="utf-8")
@@ -563,6 +572,19 @@ def install_claude_md(root, traits):
     return [destination], [], []
 
 
+def shared_skills():
+    return sorted(path.parent.name for path in (SHARED / "skills").glob("*/SKILL.md"))
+
+
+def report_skills(root, written, changed):
+    for path in written:
+        print(f"wrote  {path.relative_to(root)}")
+
+    for path in changed:
+        print(f"kept   {path.relative_to(root)}  (changed in the project since the last install; "
+              "--force replaces it, or move the text into the shared skill)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -571,6 +593,9 @@ def main():
     parser.add_argument("--skills", action="store_true",
                         help="Also (re-)write the shared skills into .claude/skills, each with this "
                              "project's .claude/skill-extras/<name>.md appended")
+    parser.add_argument("--skill", metavar="NAME[,NAME]",
+                        help="Write only these shared skills and nothing else; also how one skill is "
+                             f"updated. Available: {', '.join(shared_skills())}")
     parser.add_argument("--claude", action="store_true",
                         help="Everything Claude Code reads: the skills (as --skills), the hooks that "
                              "apply in .claude/settings.json, and a first .claude/CLAUDE.md importing "
@@ -585,6 +610,21 @@ def main():
 
     if not root.is_dir():
         sys.exit(f"refused: {root} is not a directory")
+
+    if arguments.skill is not None:
+        if arguments.only or arguments.skills or arguments.claude or arguments.submodule:
+            parser.error("--skill writes only the named skills; it cannot be combined with "
+                         "--only, --skills, --claude or --submodule")
+
+        names = {name.strip() for name in arguments.skill.split(",")}
+        unknown = sorted(names - set(shared_skills()))
+
+        if unknown:
+            sys.exit(f"refused: no such shared skill: {', '.join(map(repr, unknown))} "
+                     f"(available: {', '.join(shared_skills())})")
+
+        report_skills(root, *install_skills(root, set(), arguments.force, names))
+        return 0
 
     if arguments.submodule and not (root / SUBMODULE).exists():
         added = subprocess.run(["git", "-C", str(root), "submodule", "add", arguments.submodule, SUBMODULE])
@@ -650,15 +690,10 @@ def main():
         guidelines, handwritten, missing = install_claude_md(root, traits)
         written += guidelines
 
-    for path in written:
-        print(f"wrote  {path.relative_to(root)}")
+    report_skills(root, written, changed)
 
     for path in kept:
         print(f"kept   {path.relative_to(root)}  (already there; --force replaces it)")
-
-    for path in changed:
-        print(f"kept   {path.relative_to(root)}  (changed in the project since the last install; "
-              "--force replaces it, or move the text into the shared skill)")
 
     for path in handwritten:
         if missing:
