@@ -25,7 +25,10 @@ Answer these from the code, the issue or the existing screens. Ask only if the a
 1. Who uses it, and what did they come to do? That one task gets the most visible place.
 2. How often? Daily use earns shortcuts and density; once a year earns explanation and defaults.
 3. What can go wrong, and what does it cost? Data loss is designed out first.
-4. How do the project's other screens do it? Reuse their components, words and placement.
+4. How do the project's other screens do it? Reuse their components, words and placement. Search for the thing itself before
+   designing it: a status may already have its name, colour and icon in a menu, filter or badge elsewhere.
+5. How often does each case occur? Count it in real data where there is some: what applies to 2 % of the entries is shown on
+   those, not as a "No" on all the others. Take examples from there too; they bring the odd cases along.
 
 Then design **every state**, not only the one with data: loading, empty, partial, error, no permission, very long text, very many
 entries. The missing state is the most common usability bug in generated UI.
@@ -123,6 +126,9 @@ One line each: **severity, heuristic, place, what happens to the user, the fix.*
 
 > **Major, H9** - `LoginForm.vue:42`: a wrong password clears both fields and shows "Error 401", so the user types everything
 > again without knowing why. Keep the user name and say "User name or password is not correct."
+
+With many findings, give the number per severity, then go through them in stages: blockers first, minor ones last. Work out
+designs for one stage at a time, since the answers to the first often change the next.
 
 Do not invent a finding to fill a heuristic; "nothing found for H7" is a result. This is an expert review: it finds likely
 problems and does not replace watching real users.
