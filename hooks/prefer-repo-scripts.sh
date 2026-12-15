@@ -11,7 +11,7 @@
 # This hook moves the rule from "remembered" to "enforced".
 #
 # Blocked:   gh issue list                  ->  python3 Scripts/repo.py issues
-#            git commit -m "..."            ->  python3 Scripts/repo.py commit
+#            git add / git commit -m "..."  ->  python3 Scripts/repo.py commit --path ...
 #            git log --oneline              ->  python3 Scripts/repo.py log
 #            gitleaks dir . --redact        ->  python3 Scripts/repo.py leaks
 #            psql -c "select 1"             ->  python3 Scripts/db.py query
@@ -86,12 +86,14 @@ human output, and carries the guards (no merge unless GitHub reports MERGEABLE).
 and stay available."
 fi
 
-if matches "${start}git[[:space:]]+(commit|push)\b" \
+# `add` since 2026/12/15: `git add -u && git add ...` ahead of 'repo.py commit' staged every tracked change instead
+# of the files meant, when 'commit --path' names them.
+if matches "${start}git[[:space:]]+(add|commit|push)\b" \
     || matches "${start}git[[:space:]]+(checkout[[:space:]]+-b|switch[[:space:]]+-c)\b"; then
-    deny "Scripts/repo.py owns branching, committing and pushing: 'branch' refuses a dirty tree \
-and branches off an up-to-date master, 'commit' refuses \
-master without --allow-master, 'push' sets the upstream. Read-only git (status, diff, show) \
-is fine as it is."
+    deny "Scripts/repo.py owns branching, staging, committing and pushing: 'branch' refuses a dirty tree \
+and branches off an up-to-date master, 'commit --file msg.md --path FILE ...' stages exactly the files \
+named and refuses master without --allow-master, 'push' sets the upstream. Read-only git (status, \
+diff, show) is fine as it is."
 fi
 
 # `-C` included: pointing git at the checkout next door is the same habit, one flag further along.

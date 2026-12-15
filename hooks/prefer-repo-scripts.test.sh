@@ -94,6 +94,10 @@ check DENY '\ls Scripts; true | grep -n -E "ui_joy" game.log.txt'
 check DENY ': | grep -rn "x" .'
 check DENY "printf '' | grep -n x file.txt"
 check DENY 'echo | grep -n x file.txt'
+# Staging by hand ahead of 'repo.py commit', MangaManager.Blazor 2026/12/15: -u took every tracked change.
+check DENY 'git add -u && git add Scripts/sql/migration/0047_drop_volume_asin.sql && python3 Scripts/repo.py commit --file msg.md'
+check DENY 'git add global.json $(git diff --name-only -- "*.csproj")'
+check DENY 'GIT_PAGER=cat git add .'
 
 echo
 echo "must keep working:"
@@ -133,6 +137,8 @@ check ALLOW 'python3 Scripts/dotnet.py packages --versions PdfPig'
 check ALLOW 'dotnet run --project MyApp.AppHost'
 check ALLOW 'dotnet --list-sdks'
 check ALLOW 'python3 Scripts/find.py fd --text'
+check ALLOW 'python3 Scripts/repo.py commit --file .claude/drafts/commit.md --path global.json Scripts/sql/migration/0047.sql'
+check ALLOW 'git diff --cached --stat'
 
 echo
 if [ "$failures" -eq 0 ]; then
