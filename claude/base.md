@@ -64,8 +64,8 @@ run the `.test.sh` beside the one you touched.
 ## Desktop programs: Wayland, and Vulkan where the toolkit can
 
 A program that opens a window on the Linux desktop runs natively on Wayland, not through XWayland, and
-renders through Vulkan when its toolkit offers it, with the toolkit's own fallback left in place for a
-machine without a working Vulkan. X11 is not a target: no `xcb`/Xlib code, no `QT_QPA_PLATFORM=xcb`, no
+renders through Vulkan when its toolkit offers it. A machine without a working Vulkan is not a target: no
+probe before Vulkan is selected, and no fallback of our own. X11 is not a target: no `xcb`/Xlib code, no `QT_QPA_PLATFORM=xcb`, no
 X11 package in an rpm's `requires`. A program that needs X11 to start is a bug.
 
 | Toolkit | How |

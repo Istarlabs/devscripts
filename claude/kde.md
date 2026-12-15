@@ -28,8 +28,8 @@ cannot find it would produce a program whose window fails.
   `KDECompilerSettings`, which pins it otherwise. No `KDEClangFormat`: it overwrites `.clang-format`.
 - QML types are registered with `QML_ELEMENT` through `qt_add_qml_module`; no context properties. The
   folder of a registered class's header is an include directory.
-- **Qt Quick renders through Vulkan**, selected in `main()` before the window loads: only after a
-  `QVulkanInstance` probe succeeded, and never when `QSG_RHI_BACKEND` is set.
+- **Qt Quick renders through Vulkan**, selected in `main()` before the window loads with istar-common's
+  `Istar::Kirigami::preferVulkan()`. No `QVulkanInstance` probe around it; `QSG_RHI_BACKEND` still wins.
 - **A model never holds the live values.** An array or list that is rebuilt with every update makes a
   `Repeater` or `ListView` destroy and recreate its delegates, which flickers and loses the scroll
   position. The model holds what is constant; the values reach the delegate through bindings, or the
