@@ -47,3 +47,9 @@ podman run --rm --security-opt label=disable \
     --volume "$keys/keystore.p12:/keys/keystore.p12:ro" \
     --env-file "$keys/fdroid.env" \
     "$image" update --create-metadata --use-date-from-apk
+
+# fdroid signs entry.jar in the container's own /tmp and moves it over; across file systems Python copies the
+# extended attributes too, so the file arrives with that container's SELinux categories and nginx answers 403.
+if command -v selinuxenabled > /dev/null && selinuxenabled; then
+    chcon -R --reference="$here/repo" "$here/repo"
+fi
