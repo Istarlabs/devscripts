@@ -1189,6 +1189,19 @@ def command_android(arguments):
     if arguments.action == "release":
         return android_release(arguments.ref, arguments.check)
 
+    if arguments.action == "publish":
+        apk = None if arguments.no_build else build_apk("Release")
+        apk = apk or android.newest_apk("Release")
+
+        if apk is None:
+            sys.stderr.write("refused: no Release .apk built yet - run `android build --release` first.\n")
+
+            return 2
+
+        android.publish(apk, arguments.target or (), dry_run=arguments.dry_run)
+
+        return 0
+
     configuration = "Release" if arguments.release else "Debug"
     apk = None if arguments.no_build else build_apk(configuration)
 
@@ -1897,12 +1910,16 @@ def main():
     script.set_defaults(handler=command_script)
 
     android_parser = subparsers.add_parser("android", help="MAUI app: signed .apk, adb install, start")
-    android_parser.add_argument("action", choices=["build", "install", "devices", "pair", "run", "dependencies", "release"])
+    android_parser.add_argument("action", choices=["build", "install", "devices", "pair", "run", "dependencies", "release",
+                                                   "publish"])
+    android_parser.add_argument("--target", action="append",
+                                help="publish: only this [android.publish.NAME] target (repeatable; default all)")
+    android_parser.add_argument("--dry-run", action="store_true", help="publish: build, but send nothing")
     android_parser.add_argument("--address", metavar="HOST:PORT",
                                 help="pair: the address the phone's pairing dialog shows (not the connect port)")
     android_parser.add_argument("--code", help="pair: the six-digit pairing code")
     android_parser.add_argument("--release", action="store_true", help="Release configuration, signed with [android.signing]")
-    android_parser.add_argument("--no-build", action="store_true", help="install: use the .apk already built")
+    android_parser.add_argument("--no-build", action="store_true", help="install, publish: use the .apk already built")
     android_parser.add_argument("--ref", default="HEAD",
                                 help="release: the commit or tag to build, from a clean clone (default HEAD)")
     android_parser.add_argument("--check", action="store_true",
