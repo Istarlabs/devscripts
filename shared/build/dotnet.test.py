@@ -216,4 +216,10 @@ with tempfile.TemporaryDirectory() as directory:
     assert dotnet.is_apphost(host)
     assert not dotnet.is_apphost(web)
 
-print(f"all {len(cases) + 14} checks pass")
+# An MTP summary as a CI runner prints it: colour codes open the lines.
+coloured = ("\x1b[32mTest run summary: Passed!\n\x1b[m  total: 1086\n  failed: 0\n"
+            "\x1b[32m  succeeded: 1085\n\x1b[m  skipped: 1\n  duration: 5s 034ms\n")
+summary = dotnet.parse_testing_platform_summary(coloured)
+assert summary == {"failed": 0, "passed": 1085, "skipped": 1, "total": 1086}, summary
+
+print(f"all {len(cases) + 15} checks pass")
