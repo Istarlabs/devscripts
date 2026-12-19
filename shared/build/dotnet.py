@@ -289,7 +289,12 @@ def uses_testing_platform():
 
 
 def parse_testing_platform_summary(output):
-    """The counts of an MTP run, from the block after "Test run summary:"."""
+    """The counts of an MTP run, from the block after "Test run summary:".
+
+    On a CI runner MTP colours its output, and a colour code opens the line ("\\x1b[m  total: 12"), so the
+    escape sequences go before any line is matched.
+    """
+    output = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", output)
     start = output.rfind("Test run summary:")
 
     if start == -1:
