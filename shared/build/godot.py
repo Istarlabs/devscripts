@@ -14,6 +14,8 @@ that changes on every pairing.
     python3 Scripts/godot.py export                   the preset's APK/package, debug build
     python3 Scripts/godot.py export --release         release build (needs a release keystore)
     python3 Scripts/godot.py export --preset Linux --output build/game.x86_64
+    python3 Scripts/godot.py publish [TARGET ...]     release export, then to the [android.publish.*] targets (all by default)
+    python3 Scripts/godot.py publish kurolab --no-export --dry-run
     python3 Scripts/godot.py templates                download, verify and install the export templates
     python3 Scripts/godot.py keystore                 create the debug keystore the editor settings point to
     python3 Scripts/godot.py keystore --release       create the release keystore of [godot.signing]
@@ -61,6 +63,7 @@ Config, all optional, in Scripts/project.toml:
 
 Exit code is non-zero when the step fails, so it can gate a commit.
 """
+import argparse
 import configparser
 import datetime
 import glob
@@ -298,6 +301,16 @@ def command_export(arguments):
         sys.exit(1)
 
     print(f"exported {output} ({os.path.getsize(os.path.join(REPO, output)) // 1024} KiB)")
+
+
+def command_publish(arguments):
+    """Release export of the Android preset, then to the [android.publish.*] targets."""
+    import android
+
+    if not arguments.no_export:
+        command_export(argparse.Namespace(release=True, preset=None, output=None))
+
+    android.publish(Path(REPO) / output_path(), arguments.targets, dry_run=arguments.dry_run)
 
 
 def command_templates(_):
@@ -789,6 +802,10 @@ def main():
     export.add_argument("--release", action="store_true")
     export.add_argument("--preset")
     export.add_argument("--output")
+    publish = commands.add_parser("publish")
+    publish.add_argument("targets", nargs="*", help="only these [android.publish.NAME] targets")
+    publish.add_argument("--no-export", action="store_true", help="publish the APK already exported")
+    publish.add_argument("--dry-run", action="store_true", help="export, but send nothing")
     commands.add_parser("templates")
     keystore = commands.add_parser("keystore")
     keystore.add_argument("--release", action="store_true",

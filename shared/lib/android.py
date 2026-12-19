@@ -26,6 +26,18 @@ Scripts/project.toml, and the machine-bound parts can be overridden by an enviro
 
 A signing block is optional: a .csproj that signs by itself (conditions on a keystore that exists) keeps
 doing so. {PREFIX}_ANDROID_ADB and {PREFIX}_ANDROID_KEYSTORE override the two paths.
+
+    [android.publish.kurolab]             where `publish` sends the release, one table per target; a Godot
+    type = "fdroid"                       project needs only these tables of the block
+    repository = "tower:lab/fdroid-repo"
+
+    [android.publish.play]                Google Play: not built yet, refused with a message
+    type = "play"
+
+`publish` is what `dotnet.py android publish` and `godot.py publish` share; without names it serves every
+target. An fdroid target gets the APK in <path>/incoming/ on that host and runs <path>/publish.sh there
+(ops/fdroid-repo/publish.sh of this checkout), which indexes it and signs the index with the repository key,
+so that key never leaves the server.
 """
 import os
 import re
@@ -189,6 +201,76 @@ def signing_files():
             fail(f"signing file {path} does not exist")
 
     return {"files": files, "alias": project.require("android.signing.alias")}
+
+
+def signer(apk):
+    """The owner line of the APK's signing certificate, as keytool prints it; empty when it cannot tell."""
+    completed = subprocess.run(["keytool", "-printcert", "-jarfile", str(apk)], capture_output=True, text=True,
+                               errors="replace", env={**os.environ, "LC_ALL": "C", "JAVA_TOOL_OPTIONS": ""})
+
+    return next((line.split(":", 1)[1].strip() for line in completed.stdout.splitlines()
+                 if line.startswith("Owner:")), "")
+
+
+def publish_targets(names=()):
+    """The [android.publish.*] tables, all of them or the named ones, as (name, table) pairs."""
+    targets = project.get("android.publish") or {}
+
+    if not targets:
+        fail("no publish target - add an [android.publish.NAME] table to project.toml")
+
+    unknown = [name for name in names if name not in targets]
+
+    if unknown:
+        fail(f"no publish target {', '.join(unknown)}; known: {', '.join(targets)}")
+
+    return [(name, targets[name]) for name in (names or targets)]
+
+
+def publish(apk, names=(), dry_run=False):
+    """Send a signed release APK to the publish targets: all of them, or the named ones."""
+    apk = Path(apk)
+
+    if not apk.is_file():
+        fail(f"{apk} does not exist - build the release APK first")
+
+    # A phone installs an update only over the same signature: one debug-signed APK out there and the
+    # release that follows cannot replace it without uninstalling the app and its data.
+    owner = signer(apk)
+
+    if not owner or "CN=Android Debug" in owner:
+        fail(f"{apk.name} is {'debug-signed' if owner else 'not signed'} - publish a release build")
+
+    for name, target in publish_targets(names):
+        kind = target.get("type")
+
+        if kind == "fdroid":
+            publish_to_fdroid(apk, name, target, owner, dry_run)
+        elif kind == "play":
+            fail(f"target {name}: Google Play uploads are not built yet")
+        else:
+            fail(f"target {name}: type must be \"fdroid\" or \"play\", not {kind!r}")
+
+
+def publish_to_fdroid(apk, name, target, owner, dry_run):
+    repository = target.get("repository")
+
+    if not repository or ":" not in repository:
+        fail(f"target {name}: repository = \"host:path\" is missing")
+
+    host, _, directory = repository.partition(":")
+
+    if dry_run:
+        print(f"{name}: would copy {apk.name} ({owner}) to {host}:{directory}/incoming/ "
+              f"and run {directory}/publish.sh there")
+
+        return
+
+    for command in (["scp", "-q", str(apk), f"{host}:{directory}/incoming/"], ["ssh", host, f"{directory}/publish.sh"]):
+        if subprocess.run(command).returncode != 0:
+            fail(f"target {name}: {' '.join(command)} failed")
+
+    print(f"{name}: published {apk.name} to {repository}")
 
 
 def newest_apk(configuration, signed=True):
