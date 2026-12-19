@@ -1654,6 +1654,11 @@ def command_publish(arguments):
         arguments.quick = False
         arguments.no_db_check = True
 
+        # The other checks run as they do in verify; publish has no options of its own for them.
+        for check in ("no_logging_check", "no_istarnova_check", "no_spdx_check", "no_containerfile_check"):
+            if not hasattr(arguments, check):
+                setattr(arguments, check, False)
+
         if command_verify(arguments) != 0:
             print("\nNot publishing: verify failed.")
 
