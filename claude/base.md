@@ -76,6 +76,12 @@ X11 package in an rpm's `requires`. A program that needs X11 to start is a bug.
 | Rust (winit, wgpu) | the `wayland` feature, without `x11` where the crate allows; wgpu chooses Vulkan on Linux by itself |
 | Slint | `backend-winit-wayland` with `renderer-femtovg-wgpu` (istar-devtools): Slint drops wgpu's GL backend for it, so Linux renders through Vulkan, Windows through DX12/Vulkan. It has no fallback, and none is added: a machine without Vulkan is not a target. Plain `renderer-femtovg` is OpenGL only; `renderer-skia-vulkan` works too but pulls in Skia |
 
+## Application ids
+
+The user owns `kurokyuu.net`: a new app's reverse-domain id (Android `ApplicationId`, Flatpak, D-Bus,
+desktop id where one is needed) is `net.kurokyuu.<app>`. An id already published stays as it is, since
+a phone installs an update only under the same id.
+
 ## Workflow
 
 Issue, branch, commit, pull request, through `repo.py`; the `feature-workflow` skill has the steps.
