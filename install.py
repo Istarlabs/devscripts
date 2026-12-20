@@ -58,7 +58,7 @@ SHAREABLE = {
     "godot.py": "godot",
     "graph.py": None,
     "i18n.py": "i18n",
-    "logs.py": "logs",
+    "logs.py": ("logs", "android"),
     "php.py": "php",
     "repo.py": None,
     "rpm.py": "rpm",
@@ -645,7 +645,8 @@ def main():
         print("Scripts/project.toml: [spdx] holder and licence are guesses - set them before `spdx.py apply`")
 
     blocks = configured_blocks(config)
-    wanted = [name for name, block in SHAREABLE.items() if block is None or block in blocks]
+    wanted = [name for name, block in SHAREABLE.items()
+              if block is None or any(one in blocks for one in (block if isinstance(block, tuple) else (block,)))]
 
     if arguments.only:
         asked = [name if name.endswith(".py") else f"{name}.py"

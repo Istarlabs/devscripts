@@ -18,6 +18,7 @@ tooling rule anyway.
     python3 Scripts/logs.py --list              which days exist, with size and entry count
     python3 Scripts/logs.py --path              just the file this would read
     python3 Scripts/logs.py --android           the app's logcat on the phone (adb), same -n/--grep/--level
+    python3 Scripts/logs.py --android --crash   the app's last crash, whole, without other processes' lines
 
 Filtering works on *entries*, not lines: a logged exception spans many lines, and the ones after the
 first carry no timestamp. Matching them line by line would print a stack trace without the message
@@ -166,18 +167,42 @@ LOGCAT_ENTRY = re.compile(r"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+\s+\d+\s+\d+\s+(?P<lev
 LOGCAT_LEVELS = {"V": "Trace", "D": "Debug", "I": "Info", "W": "Warn", "E": "Error", "F": "Fatal", "A": "Fatal"}
 
 
-def android_entries():
+def last_crash(lines, application_id):
+    """The lines of the app's last crash: its process from the FATAL EXCEPTION on. Empty when there was none."""
+    # The runtime names the dead process right under the FATAL EXCEPTION line, in its own pid's lines.
+    marker = re.compile(r"AndroidRuntime: Process: " + re.escape(application_id) + r", PID: (\d+)")
+    found = [(index, match.group(1)) for index, line in enumerate(lines) if (match := marker.search(line))]
+
+    if not found:
+        return []
+
+    index, pid = found[-1]
+    same_process = re.compile(r"^\S+ \S+\s+" + pid + r"\s")
+    start = max((position for position in range(index) if "FATAL EXCEPTION" in lines[position]), default=index)
+
+    return [line for line in lines[start:] if same_process.match(line)]
+
+
+def android_entries(crash=False):
     """The phone's logcat as entries in read_entries' shape: the app's process while it runs, else everything."""
     android.require_device()
-    pid = android.adb("shell", "pidof", "-s", android.application_id(), check=False).stdout.strip()
+    pid = None if crash else android.adb("shell", "pidof", "-s", android.application_id(), check=False).stdout.strip()
     command = ["logcat", "-d", "-v", "threadtime"] + ([f"--pid={pid}"] if pid else [])
 
-    if not pid:
+    if not pid and not crash:
         print(f"{android.application_id()} is not running - showing the whole logcat buffer", file=sys.stderr)
+
+    lines = android.adb(*command).stdout.splitlines()
+
+    if crash:
+        lines = last_crash(lines, android.application_id())
+
+        if not lines:
+            fail(f"no crash of {android.application_id()} in the logcat buffer")
 
     entries = []
 
-    for line in android.adb(*command).stdout.splitlines():
+    for line in lines:
         match = LOGCAT_ENTRY.match(line)
 
         if match or not entries:
@@ -229,14 +254,20 @@ def main():
     parser.add_argument("--list", action="store_true", help="Which days exist, with their size")
     parser.add_argument("--path", action="store_true", help="Print the file that would be read")
     parser.add_argument("--android", action="store_true", help="Read the MAUI app's logcat over adb instead of a file")
+    parser.add_argument("--crash", action="store_true",
+                        help="With --android: the app's last crash only, every line of it (implies --all)")
 
     arguments = parser.parse_args()
+
+    if arguments.crash and not arguments.android:
+        fail("--crash reads logcat: add --android")
 
     if arguments.android:
         if arguments.list or arguments.path or arguments.date:
             fail("--list, --path and --date are about the log files; logcat has none")
 
-        path, entries = "logcat", matching(android_entries(), arguments.grep, arguments.level)
+        arguments.all = arguments.all or arguments.crash
+        path, entries = "logcat", matching(android_entries(arguments.crash), arguments.grep, arguments.level)
     else:
         root = log_root()
 
