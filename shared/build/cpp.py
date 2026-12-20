@@ -43,6 +43,8 @@ and asking for permission again on every unique command line.
     python3 Scripts/cpp.py android install --no-build  install the .apk already built
     python3 Scripts/cpp.py android devices           connect the configured device, list what adb sees
     python3 Scripts/cpp.py android run               start the installed app
+    python3 Scripts/cpp.py android publish [--dry-run]  a release .apk, signed with [android.signing], to the
+                                                     [android.publish.*] targets (an F-Droid repository)
 
 `verify` reports warnings on the lines this branch changed separately from the ones that were
 already there, so a warning in a file you happened to touch is not read as yours.
@@ -1232,8 +1234,8 @@ def expand(value):
     return os.path.expanduser(str(value))
 
 
-def android_build_dir():
-    return os.path.join(BUILD_DIR, "android")
+def android_build_dir(release=False):
+    return os.path.join(BUILD_DIR, "android-release" if release else "android")
 
 
 def android_abi():
@@ -1270,7 +1272,7 @@ def android_environment():
     return environment
 
 
-def android_configure(environment):
+def android_configure(environment, release=False):
     """The configure step for the Android build tree: the desktop one, behind Qt's toolchain file.
 
     A cross build needs the host's Qt tools next to the target's Qt, which is QT_HOST_PATH. On Fedora
@@ -1316,17 +1318,24 @@ def android_configure(environment):
                  f"-DECM_APK_STAGING_ROOT_PATH={expand(prefix)}"]
 
     args += list(project.get("android.configure_args", []))
-    configure(android_build_dir(), args, project.get("android.build_type", BUILD_TYPE), environment)
+
+    # Without --release androiddeployqt makes a debuggable debug .apk; with it an unsigned release one,
+    # which sign_android_apk signs afterwards.
+    if release:
+        args.append("-DANDROIDDEPLOYQT_EXTRA_ARGS=--release")
+
+    configure(android_build_dir(release), args,
+              "Release" if release else project.get("android.build_type", BUILD_TYPE), environment)
 
 
-def android_targets(environment):
+def android_targets(environment, release=False):
     """The target names of the configured Android build tree. Ninja's `help` lists them as `name: phony`."""
-    completed = run(["cmake", "--build", android_build_dir(), "--target", "help"], env=environment)
+    completed = run(["cmake", "--build", android_build_dir(release), "--target", "help"], env=environment)
 
     return {line.split(":")[0].strip() for line in completed.stdout.splitlines() if ":" in line}
 
 
-def android_install_files(environment):
+def android_install_files(environment, release=False):
     """Install what the project's install rules hold for Android into the staging root.
 
     An APK is not made from an install, but some of what goes into it is: the Breeze icon theme
@@ -1339,38 +1348,38 @@ def android_install_files(environment):
     if not prefix:
         return
 
-    completed = run(["cmake", "--install", android_build_dir(), "--prefix", expand(prefix)], env=environment)
+    completed = run(["cmake", "--install", android_build_dir(release), "--prefix", expand(prefix)], env=environment)
 
     if completed.returncode != 0:
         sys.stderr.write((completed.stderr or completed.stdout).strip() + "\n")
         sys.exit(completed.returncode)
 
 
-def newest_android_apk():
+def newest_android_apk(release=False):
     """The .apk ECM's create-apk target wrote, or None. It sits in <target>_build_apk, named per ABI."""
-    found = sorted((Path(android_build_dir()) / f"{BINARY}_build_apk").glob(f"{BINARY}*-{android_abi()}.apk"),
+    found = sorted((Path(android_build_dir(release)) / f"{BINARY}_build_apk").glob(f"{BINARY}*-{android_abi()}.apk"),
                    key=lambda path: path.stat().st_mtime)
 
     return found[-1] if found else None
 
 
-def build_android(clean):
+def build_android(clean, release=False):
     """Build the .apk and return it, or None after printing why not."""
     environment = android_environment()
-    print(f"Building {BINARY} for Android ({android_abi()}) ...")
+    print(f"Building {BINARY} for Android ({android_abi()}{', release' if release else ''}) ...")
     # The translations first, then the install, then the .apk: what install puts into the staging root
     # (the compiled .mo files, the icon theme) has to exist before androiddeployqt reads that root, and
     # ki18n_install's targets are part of ALL but not of create-apk. ALL itself is no way out: Qt adds an
     # .apk target of its own to it, which expects another layout than ECM's.
-    android_configure(environment)
+    android_configure(environment, release)
     errors, warnings = [], []
 
-    if "pofiles" in android_targets(environment):
-        errors, warnings = build(False, android_build_dir(), "pofiles", lambda: None, environment)
+    if "pofiles" in android_targets(environment, release):
+        errors, warnings = build(False, android_build_dir(release), "pofiles", lambda: None, environment)
 
     if not errors:
-        android_install_files(environment)
-        more_errors, more_warnings = build(clean, android_build_dir(), f"create-apk-{BINARY}", lambda: None,
+        android_install_files(environment, release)
+        more_errors, more_warnings = build(clean, android_build_dir(release), f"create-apk-{BINARY}", lambda: None,
                                            environment)
         errors += more_errors
         warnings = sorted(set(warnings) | set(more_warnings))
@@ -1381,11 +1390,11 @@ def build_android(clean):
 
         return None
 
-    apk = newest_android_apk()
+    apk = newest_android_apk(release)
 
     if apk is None:
         print(f"BUILD FAILED - the build succeeded but there is no {BINARY}*-{android_abi()}.apk "
-              f"under {os.path.relpath(android_build_dir(), REPO)}/{BINARY}_build_apk")
+              f"under {os.path.relpath(android_build_dir(release), REPO)}/{BINARY}_build_apk")
 
         return None
 
@@ -1394,14 +1403,61 @@ def build_android(clean):
     return apk
 
 
-def command_android(arguments):
-    """build / install / run / devices, the shape of `dotnet.py android` on the CMake side.
+def sign_android_apk(apk):
+    """zipalign and apksigner from the SDK's newest build-tools over the release .apk, with [android.signing].
 
-    Debug only: ECM's create-apk target leaves a release .apk unsigned, and androiddeployqt takes a
-    keystore password on the command line, where `ps` shows it. A release build waits until someone
-    decides how that is handled.
+    apksigner reads the passwords from their files (`file:`), so they never reach a command line. The
+    signed copy goes next to the input as <name>-signed.apk.
     """
-    # ponytail: debug builds only, add --release with a signing step.
+    signing = android.signing_files()
+    sdk = android_environment()["ANDROID_SDK_ROOT"]
+    tools = sorted(Path(sdk, "build-tools").glob("*"),
+                   key=lambda path: [int(part) for part in path.name.split(".") if part.isdigit()])
+
+    if not tools:
+        sys.exit(f"refused: no build-tools under {sdk} - sdkmanager \"build-tools;<version>\".")
+
+    aligned = apk.with_name(f"{apk.stem}-aligned.apk")
+    signed = apk.with_name(f"{apk.stem}-signed.apk")
+    commands = [
+        [str(tools[-1] / "zipalign"), "-f", "-p", "4", str(apk), str(aligned)],
+        [str(tools[-1] / "apksigner"), "sign", "--ks", signing["files"]["keystore"],
+         "--ks-key-alias", signing["alias"],
+         "--ks-pass", "file:" + signing["files"]["store-password"],
+         "--key-pass", "file:" + signing["files"]["key-password"],
+         "--v4-signing-enabled", "false", "--out", str(signed), str(aligned)],
+    ]
+
+    for command in commands:
+        completed = run(command)
+
+        if completed.returncode != 0:
+            sys.exit(f"refused: {Path(command[0]).name} failed\n{(completed.stderr or completed.stdout).strip()}")
+
+    aligned.unlink()
+
+    return signed
+
+
+def command_android(arguments):
+    """build / install / run / devices / publish, the shape of `dotnet.py android` on the CMake side.
+
+    build and install make a debug .apk. publish builds a release one in <build_dir>/android-release, signs
+    it with [android.signing] and sends it to the [android.publish.*] targets (shared/lib/android.py).
+    """
+    if arguments.action == "publish":
+        apk = newest_android_apk(release=True) if arguments.no_build else build_android(arguments.clean, release=True)
+
+        if apk is None:
+            if arguments.no_build:
+                sys.stderr.write("refused: no release .apk built yet - run `android publish` without --no-build.\n")
+
+            return 1
+
+        android.publish(sign_android_apk(apk), arguments.target or (), dry_run=arguments.dry_run)
+
+        return 0
+
     if arguments.action == "devices":
         android.connect()
         print(android.adb("devices", "-l").stdout.strip())
@@ -1545,9 +1601,13 @@ def main():
         .set_defaults(handler=command_kde)
 
     android_command = subparsers.add_parser("android", help="An Android .apk through Qt's toolchain file and ECM")
-    android_command.add_argument("action", choices=["build", "install", "run", "devices"])
-    android_command.add_argument("--no-build", action="store_true", help="install: use the .apk already built")
-    android_command.add_argument("--clean", action="store_true", help="build: rebuild everything")
+    android_command.add_argument("action", choices=["build", "install", "run", "devices", "publish"])
+    android_command.add_argument("--no-build", action="store_true",
+                                 help="install, publish: use the .apk already built")
+    android_command.add_argument("--clean", action="store_true", help="build, publish: rebuild everything")
+    android_command.add_argument("--target", action="append",
+                                 help="publish: only this [android.publish.NAME] target (repeatable; default all)")
+    android_command.add_argument("--dry-run", action="store_true", help="publish: build and sign, but send nothing")
     android_command.set_defaults(handler=command_android)
 
     arguments = parser.parse_args()
