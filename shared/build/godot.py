@@ -80,6 +80,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+import rpm
 import script_args
 from project import project
 
@@ -620,7 +621,10 @@ def command_rpm(_):
     tree = top / "tree"
     install_tree(stage_linux(), tree, "/usr")
 
-    holder = project.get("spdx.holder", "unknown")
+    # The same entry as `rpm.py publish` writes, counted from that package's last publish.
+    since = rpm.load_published().get(name, {}).get("commit")
+    changelog = rpm.changelog_text(version, release, rpm.packager(), datetime.date.today(),
+                                   rpm.changes_since(REPO, since))
     summary = project.get("godot.desktop.summary", project.name)
     spec = top / f"{name}.spec"
     spec.write_text(f"""%global debug_package %{{nil}}
@@ -651,8 +655,7 @@ cp -a {tree}/. %{{buildroot}}/
 /usr/share/icons/hicolor/scalable/apps/{name}.svg
 
 %changelog
-* {datetime.date.today().strftime("%a %b %d %Y")} {holder} - {version}-{release}
-- Built from the exported Linux preset.
+{changelog}
 """, encoding="utf-8")
 
     result = subprocess.run(["rpmbuild", "-bb", "--define", f"_topdir {top}", str(spec)], capture_output=True, text=True)

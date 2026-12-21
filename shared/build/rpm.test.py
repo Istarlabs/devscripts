@@ -86,6 +86,37 @@ with tempfile.TemporaryDirectory() as scratch:
     commit("bump")
     assert rpm.with_height("0.2.0", cargo) == "0.2.0"
 
+# The changelog: feat/fix on the first-parent line since a commit, a merged PR as its title, the last 20 without one.
+with tempfile.TemporaryDirectory() as scratch:
+    def git(*arguments):
+        return subprocess.run(["git", "-C", scratch, "-c", "user.name=t", "-c", "user.email=t@t", *arguments],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(message):
+        git("commit", "-q", "--allow-empty", "-m", message)
+        return git("rev-parse", "HEAD")
+
+    assert rpm.changes_since(scratch, None) == [], "no repository is no changes"
+    git("init", "-q", "-b", "master")
+    published = commit("feat: before the last publish")
+    commit("docs: left out")
+    commit("fix(ui)!: a fix with a scope, breaking")
+    git("switch", "-q", "-c", "feat/1-x")
+    commit("feat(x): inside the branch")
+    git("switch", "-q", "master")
+    git("merge", "-q", "--no-ff", "feat/1-x", "-m", "Merge pull request #2 from owner/feat/1-x\n\nfeat(x): the PR title")
+    commit("fix: 100% sure")
+
+    assert rpm.changes_since(scratch, published) == [
+        "fix: 100% sure", "feat(x): the PR title", "fix(ui)!: a fix with a scope, breaking"]
+    every = rpm.changes_since(scratch, None)
+    assert every[-1] == "feat: before the last publish", every
+    assert rpm.changes_since(scratch, "0" * 40) == every, "an unknown commit falls back to the last ones"
+
+    entry = rpm.changelog_text("1.2.3", "202612211530", "Holder", datetime.date(2026, 12, 21), ["fix: 100% sure"])
+    assert entry == "* Mon Dec 21 2026 Holder - 1.2.3-202612211530\n- fix: 100%% sure", entry
+    assert rpm.changelog_text("1", "1", "H", datetime.date(2026, 12, 21), []).endswith("\n- No new features or fixes.")
+
 assert rpm.release_stamp(datetime.datetime(2026, 11, 14, 9, 5)) == "202611140905"
 
 with tempfile.TemporaryDirectory() as scratch:
@@ -125,6 +156,12 @@ with tempfile.TemporaryDirectory() as scratch:
     assert lines[lines.index("%preun") + 1] == "if [ $1 -eq 0 ]; then x; fi"
     assert "%postun" not in lines
     assert lines.index("%post") < lines.index("%files")
+    assert "%changelog" not in lines
+
+    logged = rpm.spec_text({"name": "app", "version": "1.0", "release": "1", "summary": "s", "license": "MIT",
+                            "changelog": "* Mon Dec 21 2026 H - 1.0-1\n- feat: x"}, stage, ["/usr/bin/app"], [])
+    lines = logged.splitlines()
+    assert lines[lines.index("%changelog") + 1:] == ["* Mon Dec 21 2026 H - 1.0-1", "- feat: x"], lines
 
 # The fingerprint: the same tree and spec give the same one, whatever the release and the staging folder;
 # a byte, a mode, a link target or a line of the spec changes it.
@@ -142,6 +179,7 @@ with tempfile.TemporaryDirectory() as first, tempfile.TemporaryDirectory() as se
     base = mark(stages[0])
     assert base == mark(stages[1]), "the staging folder's name must not count"
     assert base == mark(stages[0], release="209901010000"), "the release must not count"
+    assert base == mark(stages[0], changelog="* Mon Dec 21 2026 H - 1.0-1\n- docs: x"), "nor the changelog"
     assert base != mark(stages[0], version="1.1")
     assert base != mark(stages[0], post="echo x")
 

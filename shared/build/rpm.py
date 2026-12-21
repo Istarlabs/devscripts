@@ -52,6 +52,10 @@ this machine (~/.cache/devscripts/rpm/published.json) is neither packaged nor se
 several packages would offer an update of each one every time, and dnf would reinstall a package that is
 byte for byte the same. A build that is not reproducible (a timestamp compiled into a binary) counts as a
 change: the fingerprint is about the bytes.
+
+Each package carries one %changelog entry (`rpm -q --changelog NAME`, `dnf changelog --upgrades`): the feat and
+fix commits since the commit its last publish recorded in published.json, the last 20 commits before the first.
+The changelog is not part of the fingerprint, so a docs-only commit sends nothing.
 """
 import argparse
 import datetime
@@ -108,6 +112,12 @@ def nbgv_version(project_file):
     return value if result.returncode == 0 and re.fullmatch(r"\d+(\.\d+)+", value) else None
 
 
+def git_text(folder, *arguments):
+    """git's output, stripped; None when git fails (no repository, an unknown commit, a check that says no)."""
+    completed = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True)
+    return completed.stdout.strip() if completed.returncode == 0 else None
+
+
 # The line a project's version lives on, as `git log -G` looks for it (an extended regex: an unescaped parenthesis
 # is an unbalanced group, and git then silently matches nothing). The CMakeLists.txt that counts its own height has
 # to use the same pattern, or the package and the binary differ.
@@ -122,15 +132,11 @@ def git_height(version_file, version_line=CMAKE_VERSION_LINE):
     Nerdbank.GitVersioning's git height, 0 on the commit that sets a new version. 0 outside a git checkout too."""
     folder = version_file.parent
 
-    def git(*arguments):
-        completed = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True)
-        return completed.stdout.strip() if completed.returncode == 0 else None
-
-    changed = git("log", "-1", "--format=%H", "-G", version_line, "--", version_file.name)
+    changed = git_text(folder, "log", "-1", "--format=%H", "-G", version_line, "--", version_file.name)
     if changed is None:
         return 0
 
-    count = git("rev-list", "--count", f"{changed}..HEAD" if changed else "HEAD")
+    count = git_text(folder, "rev-list", "--count", f"{changed}..HEAD" if changed else "HEAD")
     return int(count) if count else 0
 
 
@@ -142,6 +148,42 @@ def with_height(version, version_file):
     if version_file.name == "Cargo.toml" and (match := re.fullmatch(r"(\d+\.\d+)\.0", version)):
         return f"{match.group(1)}.{git_height(version_file, CARGO_VERSION_LINE)}"
     return version
+
+
+# Conventional commit subjects a user of the package notices; chore, docs, refactor and the like are left out.
+CHANGELOG_TYPES = re.compile(r"(feat|fix)(\([^)]*\))?!?: ")
+# How far back the first changelog of a package reaches, when no publish recorded a commit yet.
+CHANGELOG_FALLBACK = 20
+
+
+def changes_since(folder, since):
+    """The feat/fix subjects on HEAD's first-parent line after the commit `since`, newest first; the last
+    CHANGELOG_FALLBACK commits when `since` is None or no longer an ancestor (a rewritten history).
+
+    First parent only: a merged pull request counts once, as its title. GitHub's merge commit says
+    "Merge pull request #N from ..." and keeps the title as the first line of its body.
+    """
+    known = since and git_text(folder, "merge-base", "--is-ancestor", since, "HEAD") is not None
+    selection = [f"{since}..HEAD"] if known else [f"-{CHANGELOG_FALLBACK}", "HEAD"]
+    output = git_text(folder, "log", "--first-parent", "--format=%s%x1f%b%x1e", *selection) or ""
+
+    subjects = []
+    for record in output.split("\x1e"):
+        subject, _, body = record.strip().partition("\x1f")
+        if subject.startswith("Merge pull request"):
+            subject = next((line.strip() for line in body.splitlines() if line.strip()), "")
+        if CHANGELOG_TYPES.match(subject):
+            subjects.append(subject)
+
+    return subjects
+
+
+def changelog_text(version, release, packager, day, changes):
+    """One %changelog entry. rpm wants the date in English (`Mon Dec 21 2026`): strftime gives that, since Python
+    leaves LC_TIME at "C" unless a program calls setlocale."""
+    lines = [f"* {day:%a %b %d %Y} {packager} - {version}-{release}"]
+    lines += [f"- {change}".replace("%", "%%") for change in changes] or ["- No new features or fixes."]
+    return "\n".join(lines)
 
 
 def package_configs(rpm):
@@ -193,7 +235,8 @@ def spec_text(meta, stage, paths, directories):
     lines = [
         "%global debug_package %{nil}",
         "%global _build_id_links none",
-        # Fedora's default takes the build date from %changelog, which a generated spec does not have.
+        # Fedora's default turns the day of the newest %changelog entry into SOURCE_DATE_EPOCH; the package keeps
+        # the real build time instead.
         "%global source_date_epoch_from_changelog 0",
         f"Name: {meta['name']}",
         f"Version: {meta['version']}",
@@ -227,6 +270,8 @@ def spec_text(meta, stage, paths, directories):
         *(quote(path) for path in paths),
         "",
     ]
+    if meta.get("changelog"):
+        lines += ["%changelog", meta["changelog"], ""]
     return "\n".join(lines)
 
 
@@ -234,10 +279,11 @@ def fingerprint(stage, meta, paths, directories):
     """What a package is, as a hash: the staged tree (paths, modes, contents, link targets) and its spec.
 
     The release is left out, it is new on every build; so is the staging folder's own name, which the spec's
-    %install copies from.
+    %install copies from, and the changelog, which a docs-only commit changes too.
     """
     digest = hashlib.sha256()
-    digest.update(spec_text({**meta, "release": ""}, Path("/stage"), paths, directories).encode("utf-8"))
+    unstamped = {**meta, "release": "", "changelog": None}
+    digest.update(spec_text(unstamped, Path("/stage"), paths, directories).encode("utf-8"))
 
     for current, folders, files in os.walk(stage):
         folders.sort()
@@ -274,6 +320,11 @@ def run(command, **kwargs):
         shown = command if isinstance(command, str) else shlex.join(command)
         sys.exit(f"refused: `{shown}` failed with exit code {completed.returncode}")
     return completed
+
+
+def packager():
+    """Who the %changelog entries name: the SPDX holder, as in the licence headers, else the project."""
+    return project.get("spdx.holder") or project.name
 
 
 def require(config, key):
@@ -345,6 +396,9 @@ def build(config, print_spec=False, published=None):
 
     meta = metadata(config)
     name = meta["name"]
+    since = load_published().get(name, {}).get("commit")
+    meta["changelog"] = changelog_text(meta["version"], meta["release"], packager(), datetime.date.today(),
+                                       changes_since(project.root, since))
     with tempfile.TemporaryDirectory(prefix="rpm-") as scratch:
         scratch = Path(scratch)
         stage = scratch / "stage"
@@ -385,7 +439,8 @@ def publish(configs, dry_run, force=False):
     host, _, directory = repository.partition(":")
 
     records = load_published()
-    results = [build(config, published=None if force else records) for config in configs]
+    head = git_text(project.root, "rev-parse", "HEAD")
+    results =[build(config, published=None if force else records) for config in configs]
     packages = [(name, path, mark) for name, path, mark in results if path is not None]
     if not packages:
         print("nothing changed since the last publish - nothing sent (--force sends anyway)")
@@ -401,7 +456,7 @@ def publish(configs, dry_run, force=False):
 
     # Only once the server took them: a failed send leaves them to be sent next time.
     for name, path, mark in packages:
-        records[name] = {"fingerprint": mark, "rpm": path.name}
+        records[name] = {"fingerprint": mark, "rpm": path.name, "commit": head}
     save_published(records)
 
 
