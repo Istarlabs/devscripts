@@ -44,7 +44,8 @@ minimal spec around that tree and runs rpmbuild, which still finds the libraries
 The release is a timestamp, so every build is newer than the last one and `dnf upgrade` takes it. Signing
 happens on the server: publish copies the packages to <path>/incoming/ and runs <path>/publish.sh there
 (ops/rpm-repo/publish.sh of this checkout, copied to the server),
-which signs them and updates the metadata, so the private key never leaves it.
+which signs them and updates the metadata, so the private key never leaves it. index.py next to it
+(ops/rpm-repo/index.py) then writes the repository's index.html, a page listing the packages.
 
 `publish` sends only what changed. After staging, a package gets a fingerprint - every file's path, mode and
 content, every link's target, the spec without its release - and one that matches what was last sent from
