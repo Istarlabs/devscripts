@@ -16,6 +16,8 @@
 #     FDROID_IMAGE   the fdroidserver image (default the F-Droid project's executable image)
 #
 # Both can also be set in publish.env next to this script, which fdroid.py's ssh call cannot pass.
+#
+# index.py, copied next to it as well, then replaces fdroid's repo/index.html with a page listing the apps.
 set -euo pipefail
 
 here=$(dirname "$(readlink -f "$0")")
@@ -47,6 +49,11 @@ podman run --rm --security-opt label=disable \
     --volume "$keys/keystore.p12:/keys/keystore.p12:ro" \
     --env-file "$keys/fdroid.env" \
     "$image" update --create-metadata --use-date-from-apk
+
+# The app page, over the one fdroid wrote; before the chcon below, which then covers it as well.
+if [[ -f $here/index.py ]]; then
+    python3 "$here/index.py" "$here/repo"
+fi
 
 # fdroid signs entry.jar in the container's own /tmp and moves it over; across file systems Python copies the
 # extended attributes too, so the file arrives with that container's SELinux categories and nginx answers 403.

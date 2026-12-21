@@ -12,6 +12,8 @@
 #     RPM_GNUPGHOME     the GnuPG home that holds it (default ~/.gnupg)
 #
 # Both can also be set in publish.env next to this script, which rpm.py's ssh call cannot pass.
+#
+# index.py, copied next to it as well, then writes repo/index.html: the packages as a web page.
 set -euo pipefail
 
 here=$(dirname "$(readlink -f "$0")")
@@ -58,3 +60,7 @@ for package in "${packages[@]}"; do
 done
 
 createrepo_c --update --quiet "$here/repo"
+# The package page (index.html); index.py comes from ops/rpm-repo of the devscripts checkout, copied next to this.
+if [[ -f $here/index.py ]]; then
+    python3 "$here/index.py" "$here/repo"
+fi
