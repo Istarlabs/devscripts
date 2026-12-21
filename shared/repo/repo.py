@@ -1970,21 +1970,43 @@ def resolve_translation_json(path):
                           object_pairs_hook=collections.OrderedDict)
 
     base, ours, theirs = stage(1), stage(2), stage(3)
+    merged = merge_by_key(base, ours, theirs)
+
+    with open(os.path.join(REPO, path), "w", encoding="utf-8") as handle:
+        json.dump(merged, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+
+    return count_leaves(merged) - count_leaves(theirs)
+
+
+def merge_by_key(base, ours, theirs):
+    """Three-way merge of two JSON objects, descending into objects both sides changed.
+
+    The translated-from records are nested by area ({"PatientResources": {key: hash}}): compared only at the top, two
+    branches that each added keys to one area had the area of one side replace the other's whole.
+    """
     merged = collections.OrderedDict(theirs)
 
     for key, value in ours.items():
-        if key not in base or base[key] != value:
+        if key in base and base[key] == value:
+            continue
+
+        if all(isinstance(side.get(key), dict) for side in (base, theirs)) and isinstance(value, dict):
+            merged[key] = merge_by_key(base[key], value, theirs[key])
+        elif isinstance(value, dict) and isinstance(theirs.get(key), dict) and key not in base:
+            merged[key] = merge_by_key({}, value, theirs[key])
+        else:
             merged[key] = value
 
     for key in base:
         if key not in ours or key not in theirs:
             merged.pop(key, None)
 
-    with open(os.path.join(REPO, path), "w", encoding="utf-8") as handle:
-        json.dump(merged, handle, ensure_ascii=False, indent=2)
-        handle.write("\n")
+    return merged
 
-    return len(merged) - len(theirs)
+
+def count_leaves(value):
+    return sum(count_leaves(child) for child in value.values()) if isinstance(value, dict) else 1
 
 
 # One typed accessor of a generated resource Designer file, whole.
