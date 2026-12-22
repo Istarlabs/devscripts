@@ -76,6 +76,7 @@ SKILL_BLOCKS = {
     "csharp-15": "dotnet",
     "data-layer": "istarnova",
     "i18n": "i18n",
+    "json": "istarnova",
     "localization": "localization",
     "logging": "dotnet",
 }

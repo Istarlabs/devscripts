@@ -10,5 +10,7 @@
 *.Log.cs logging
 *.razor.Log.cs logging
 */Logging/* logging
+*/Models/Json/* json
 # "~<regex> <skill>": rings on what is written, in any file. Every matching line adds its skill.
 ~LoggerMessage|ILogger<|\.Log(Error|Warning|Information|Debug|Critical|Trace)\( logging
+~JsonSerializer|JsonHelper|JsonTypeInfo json
