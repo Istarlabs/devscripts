@@ -1190,8 +1190,10 @@ def command_android(arguments):
         return android_release(arguments.ref, arguments.check)
 
     if arguments.action == "publish":
-        apk = None if arguments.no_build else build_apk("Release")
-        apk = apk or android.newest_apk("Release")
+        apk = android.newest_apk("Release") if arguments.no_build else build_apk("Release")
+
+        if apk is None and not arguments.no_build:
+            return 1
 
         if apk is None:
             sys.stderr.write("refused: no Release .apk built yet - run `android build --release` first.\n")
@@ -1203,10 +1205,11 @@ def command_android(arguments):
         return 0
 
     configuration = "Release" if arguments.release else "Debug"
-    apk = None if arguments.no_build else build_apk(configuration)
+    apk = android.newest_apk(configuration) if arguments.no_build else build_apk(configuration)
 
-    if apk is None:
-        apk = android.newest_apk(configuration)
+    # build_apk has said why; the .apk of an earlier build must not pass for this one.
+    if apk is None and not arguments.no_build:
+        return 1
 
     if apk is None:
         sys.stderr.write(f"refused: no {configuration} .apk built yet - run `android build` first.\n")
