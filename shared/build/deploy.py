@@ -42,7 +42,9 @@ this machine already listens on 5000; the image keeps its `registry` name, only 
 A target may track a tag of its own (`tag = "dev"`) instead of `latest`, so that a copy of the application next to
 production can be fed branch builds without moving what production restarts from. And a target may be a podman-compose
 stack rather than a unit (`compose = "lab/pmr-dev"`, `service = "app"`): `deploy` then pushes, copies the compose file,
-the schema script and the routine dump to that directory, and recreates the one service. `reset` throws the stack and
+the schema script and the routine dump to that directory, and recreates the one service. With `migrator = "migrator"`
+(the one-shot service that applies the schema) it first starts what that service depends on, the database, and runs it;
+a migrator that fails stops the deploy before the service is touched. `reset` throws the stack and
 its volumes away and starts it again empty - the first-run state:
 
     python3 Scripts/deploy.py reset --target dev
@@ -136,6 +138,7 @@ FLOATING_TAG = setting("tag", "latest")
 # ssh home) that holds `deploy/compose.yaml` and what it mounts, and the service in it that this target's image is.
 COMPOSE = setting("compose")
 SERVICE = setting("service")
+MIGRATOR = setting("migrator")
 COMPOSE_PROJECT = os.path.basename(COMPOSE.rstrip("/")) if COMPOSE else None
 
 UNIT = setting("unit") if COMPOSE else required("unit")
@@ -346,6 +349,22 @@ def sync_compose():
     run(["rsync", "-a", "--delete", "Scripts/dump/PostgreSQL", f"{SSH_HOST}:{COMPOSE}/Scripts/dump/"], capture=False)
 
 
+def migrate():
+    """Starts the stack's database if it is down and applies the schema that was just synced, before the new code runs.
+
+    The service itself is recreated with --no-deps, and an application can answer its health check without a database.
+    """
+    print(f"running {MIGRATOR} of {COMPOSE_PROJECT} ...", flush=True)
+    # --no-recreate: a database that exists is started, never built again by a deploy; `recreate` is for that.
+    compose("up", "-d", "--no-recreate", MIGRATOR)
+    container = f"{COMPOSE_PROJECT}_{MIGRATOR}_1"
+    exit_code = out(["ssh", SSH_HOST, "podman", "wait", container])
+
+    if exit_code != "0":
+        refuse(f"{container} ended with {exit_code}, {SERVICE} was left as it is - "
+               f"`ssh {SSH_HOST} podman logs --tail 30 {container}`")
+
+
 def restart(expected_tag):
     # The unit carries Pull=newer, and it has been observed not to fetch a freshly pushed `latest` —
     # leaving the previous image running while every output claimed a deploy. Pulling here is
@@ -355,6 +374,9 @@ def restart(expected_tag):
         capture=False)
 
     if COMPOSE:
+        if MIGRATOR:
+            migrate()
+
         print(f"recreating {SERVICE} of {COMPOSE_PROJECT} ...")
         compose("up", "-d", "--no-deps", "--force-recreate", SERVICE)
     else:
