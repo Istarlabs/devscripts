@@ -35,7 +35,7 @@ doing so. {PREFIX}_ANDROID_ADB and {PREFIX}_ANDROID_KEYSTORE override the two pa
     type = "play"
 
 `publish` is what `dotnet.py android publish` and `godot.py publish` share; without names it serves every
-target. An fdroid target gets the APK in <path>/incoming/ on that host and runs <path>/publish.sh there
+target. An fdroid target gets the APK as <path>/incoming/{id}_{versionCode}.apk on that host and runs <path>/publish.sh there
 (ops/fdroid-repo/publish.sh of this checkout), which indexes it and signs the index with the repository key,
 so that key never leaves the server.
 """
@@ -212,6 +212,28 @@ def signer(apk):
                  if line.startswith("Owner:")), "")
 
 
+def aapt2_path():
+    """aapt2 of the newest build-tools in the SDK the build uses."""
+    sdk = (project.get("android.sdk") or (project.get("dotnet.build_properties") or {}).get("AndroidSdkDirectory")
+           or os.environ.get("ANDROID_HOME") or "~/Android/Sdk")
+    found = list(Path(expand(sdk)).glob("build-tools/*/aapt2"))
+
+    if not found:
+        fail(f"no build-tools/*/aapt2 in {expand(sdk)} - needed to read the APK's versionCode")
+
+    return str(max(found, key=lambda path: [int(number) for number in re.findall(r"\d+", path.parent.name)]))
+
+
+def published_name(badging):
+    """`{application id}_{versionCode}.apk` from `aapt2 dump badging`, F-Droid's own naming; None if unreadable.
+
+    fdroidserver remembers the "added" date by file name, and a fixed name overwrites the previous version.
+    """
+    match = re.search(r"^package: name='([\w.]+)' versionCode='(\d+)'", badging, re.MULTILINE)
+
+    return f"{match.group(1)}_{match.group(2)}.apk" if match else None
+
+
 def publish_targets(names=()):
     """The [android.publish.*] tables, all of them or the named ones, as (name, table) pairs."""
     targets = project.get("android.publish") or {}
@@ -259,18 +281,25 @@ def publish_to_fdroid(apk, name, target, owner, dry_run):
         fail(f"target {name}: repository = \"host:path\" is missing")
 
     host, _, directory = repository.partition(":")
+    badging = subprocess.run([aapt2_path(), "dump", "badging", str(apk)], capture_output=True, text=True,
+                             errors="replace")
+    file_name = published_name(badging.stdout)
+
+    if not file_name:
+        fail(f"cannot read the versionCode of {apk.name}: {badging.stderr.strip() or 'no package line'}")
 
     if dry_run:
-        print(f"{name}: would copy {apk.name} ({owner}) to {host}:{directory}/incoming/ "
+        print(f"{name}: would copy {apk.name} ({owner}) to {host}:{directory}/incoming/{file_name} "
               f"and run {directory}/publish.sh there")
 
         return
 
-    for command in (["scp", "-q", str(apk), f"{host}:{directory}/incoming/"], ["ssh", host, f"{directory}/publish.sh"]):
+    for command in (["scp", "-q", str(apk), f"{host}:{directory}/incoming/{file_name}"],
+                    ["ssh", host, f"{directory}/publish.sh"]):
         if subprocess.run(command).returncode != 0:
             fail(f"target {name}: {' '.join(command)} failed")
 
-    print(f"{name}: published {apk.name} to {repository}")
+    print(f"{name}: published {file_name} to {repository}")
 
 
 def newest_apk(configuration, signed=True):
