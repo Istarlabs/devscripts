@@ -22,6 +22,9 @@ Everything goes through the scripts; a missing step is added there, not typed as
 
 Settings are in `Scripts/project.toml`: `[android]`, `[android.emulator]`, `[android.signing]`, `[android.publish.NAME]`.
 
+**Designing or changing a page of a MAUI app: read [references/maui-style.md](references/maui-style.md) first** - sizes, colour names,
+page structure and states that all our apps share.
+
 ## The loop
 
 1. Change the code, then `check_xaml_keys.py`: a missing `StaticResource` builds and crashes when the page opens.
