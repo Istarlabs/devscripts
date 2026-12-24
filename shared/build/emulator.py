@@ -133,8 +133,8 @@ def serial():
     return next(iter(found))
 
 
-def adb(*arguments, binary=False, check=True, timeout=60):
-    """adb against the emulator, never against whatever else is attached."""
+def adb(*arguments, binary=False, check=True, timeout=60, errors=False):
+    """adb against the emulator, never against whatever else is attached. `errors` adds what it wrote to stderr."""
     command = [android.adb_path(), "-s", serial(), *arguments]
 
     try:
@@ -145,7 +145,10 @@ def adb(*arguments, binary=False, check=True, timeout=60):
     if check and completed.returncode != 0:
         raise StepFailed(f"adb {' '.join(arguments[:3])}: {(completed.stderr or completed.stdout).decode(errors='replace').strip()}")
 
-    return completed.stdout if binary else completed.stdout.decode(errors="replace")
+    if binary:
+        return completed.stdout
+
+    return (completed.stdout + (completed.stderr if errors else b"")).decode(errors="replace")
 
 
 def shell(*arguments, check=True):
@@ -318,7 +321,11 @@ def command_install(arguments):
         adb("uninstall", application)
         print(f"removed the installed copy and its data in {avd_of(serial())}")
 
-    output = adb("install", "-r", *(["-g"] if arguments.grant else []), str(apk), check=False, timeout=180)
+    output = adb("install", "--no-incremental", "-r", *(["-g"] if arguments.grant else []), str(apk), check=False, timeout=180, errors=True)
+
+    if "INSUFFICIENT_STORAGE" in output:
+        raise StepFailed("not installed: no space left - every installation leaves about 130 MB behind until the emulator restarts\n"
+                         "  `emulator.py stop`, then `emulator.py start --discard`")
 
     if "Success" not in output:
         raise StepFailed(f"not installed: {output.strip() or 'see `logs.py --android`'}\n"
