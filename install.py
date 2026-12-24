@@ -73,6 +73,7 @@ SHAREABLE = {
 # Which project.toml block a skill needs, for the ones that are not about every project. `None` -
 # or simply being absent - means it always applies, the way feature-workflow does.
 SKILL_BLOCKS = {
+    "android-app": "android",
     "blazor-ui": "istarnova",
     "csharp-15": "dotnet",
     "data-layer": "istarnova",
