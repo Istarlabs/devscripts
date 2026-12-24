@@ -52,6 +52,7 @@ SHAREABLE = {
     "db.py": "database",
     "deploy.py": "deploy",
     "dotnet.py": "dotnet",
+    "emulator.py": "android",
     "find.py": None,
     "gen_db_init_delta.py": "db_init",
     "gen_resx.py": "localization",
@@ -193,6 +194,9 @@ env_prefix = "{prefix}"
 # [android]                         # MAUI app: `dotnet.py android build|install|run`, `logs.py --android`
 # project = "{name}.App"
 # device = "192.168.1.50:37123"   # adb over WLAN
+# [android.emulator]                # `emulator.py start|tap|screen|shot`
+# avd = "Test"
+# pin = "1234"                      # its screen lock, if it has one
 # [android.signing]                 # --release; the passwords stay in files
 # keystore = "~/.config/{lower}-signing/{lower}.keystore"
 # alias = "{lower}"

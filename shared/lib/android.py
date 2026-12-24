@@ -212,14 +212,18 @@ def signer(apk):
                  if line.startswith("Owner:")), "")
 
 
+def sdk_path():
+    """The Android SDK the build uses."""
+    return expand(project.get("android.sdk") or (project.get("dotnet.build_properties") or {}).get("AndroidSdkDirectory")
+                  or os.environ.get("ANDROID_HOME") or "~/Android/Sdk")
+
+
 def aapt2_path():
     """aapt2 of the newest build-tools in the SDK the build uses."""
-    sdk = (project.get("android.sdk") or (project.get("dotnet.build_properties") or {}).get("AndroidSdkDirectory")
-           or os.environ.get("ANDROID_HOME") or "~/Android/Sdk")
-    found = list(Path(expand(sdk)).glob("build-tools/*/aapt2"))
+    found = list(Path(sdk_path()).glob("build-tools/*/aapt2"))
 
     if not found:
-        fail(f"no build-tools/*/aapt2 in {expand(sdk)} - needed to read the APK's versionCode")
+        fail(f"no build-tools/*/aapt2 in {sdk_path()} - needed to read the APK's versionCode")
 
     return str(max(found, key=lambda path: [int(number) for number in re.findall(r"\d+", path.parent.name)]))
 

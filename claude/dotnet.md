@@ -28,3 +28,4 @@ surrounding files of the project first.
 | Start the application (the Aspire AppHost where there is one; prints its address) | `python3 Scripts/dotnet.py run` |
 | Where a symbol is used, also in NuGet packages | `python3 Scripts/find.py Symbol [--nuget]` |
 | What the running application logged | `python3 Scripts/logs.py [--grep X] [--level Warn]` |
+| Try the MAUI app in the emulator, never with raw `adb` or `emulator` lines | `python3 Scripts/emulator.py start`, then `do "open" "tap Orders" "shot orders"` |
