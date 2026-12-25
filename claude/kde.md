@@ -3,6 +3,9 @@
 `~/dev/projects/kde/oversteer-qt` is the project to model a new program on: its CMake layout, its
 `main.cpp`, how it registers QML types. Look there before inventing a structure.
 
+**Designing or changing a window: read `~/dev/tools/devscripts/claude/kde-style.md` first** - spacing, colours, structure, states,
+shortcuts and words that all our apps share.
+
 ## Use what KDE already has
 
 Reach for the KDE or Qt building block before drawing or writing one. `python3 Scripts/cpp.py kde`
@@ -18,6 +21,7 @@ lists the KDE libraries on this machine and which of them the project uses.
 | Settings | KConfig (`.kcfg`), and `KConfig.WindowStateSaver` for the window |
 | Text the user reads | `i18n()`, English as the argument, German in `po/de` |
 | Style, Vulkan, About data, raising the window, the bar on the task, the version and ECM set-up | [istar-common](https://github.com/Istarlabs/istar-common)'s `Istar::Kirigami` and `cmake/IstarProject.cmake` |
+| What two of our apps would both write | istar-common, once, as Istarnova is for .NET: small, self-contained, with a test. Its QML parts (search field, question, readable text colour) are planned in Istarlabs/istar-common#10 |
 
 A QML module that is only loaded at run time still gets its `find_package(... REQUIRED)`: a build that
 cannot find it would produce a program whose window fails.
