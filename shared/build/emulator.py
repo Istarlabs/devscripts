@@ -9,7 +9,8 @@
     python3 Scripts/emulator.py status                     device, renderer, app version, screen in front, settings
     python3 Scripts/emulator.py stop
 
-    python3 Scripts/emulator.py install [--fresh] [--grant]  the newest Debug .apk (built by `dotnet.py android build`)
+    python3 Scripts/emulator.py install [--fresh] [--grant]  the newest .apk of `dotnet.py android build`
+                                                           or `cpp.py android build --emulator`
     python3 Scripts/emulator.py open | close               start the app and wait until it is in front | stop it
 
     python3 Scripts/emulator.py screen                     what is on screen: text, position, * = reacts to a tap
@@ -46,6 +47,7 @@ Configuration, in Scripts/project.toml:
     [android.emulator]
     avd = "Test"            optional while there is only one
     pin = "1234"            optional: its screen lock, typed by `start` and `unlock`
+    sdk = "~/Android/Sdk"   optional: the SDK that holds the emulator, when the build uses another one
 
 Exit code 0 only when the step worked, 1 when it did not, 2 when it was refused.
 """
@@ -84,16 +86,16 @@ class StepFailed(Exception):
 # ---------------------------------------------------------------- the emulator itself
 
 def emulator_binary():
-    path = Path(android.sdk_path()) / "emulator" / "emulator"
+    path = Path(android.emulator_sdk_path()) / "emulator" / "emulator"
 
     if not path.is_file():
-        fail(f"no emulator in {android.sdk_path()} - install the SDK package `emulator`")
+        fail(f"no emulator in {android.emulator_sdk_path()} - install the SDK package `emulator`")
 
     return str(path)
 
 
 def sdk_environment():
-    return {**os.environ, "ANDROID_HOME": android.sdk_path(), "ANDROID_SDK_ROOT": android.sdk_path()}
+    return {**os.environ, "ANDROID_HOME": android.emulator_sdk_path(), "ANDROID_SDK_ROOT": android.emulator_sdk_path()}
 
 
 def avds():
@@ -310,10 +312,10 @@ def command_status(_):
 # ---------------------------------------------------------------- the app
 
 def command_install(arguments):
-    apk = Path(arguments.apk) if arguments.apk else android.newest_apk("Debug")
+    apk = Path(arguments.apk) if arguments.apk else android.emulator_apk()
 
     if apk is None or not apk.is_file():
-        fail("no Debug .apk built yet - `dotnet.py android build` first" if apk is None else f"{apk} does not exist")
+        fail("no .apk for the emulator built yet - `dotnet.py android build` or `cpp.py android build --emulator` first" if apk is None else f"{apk} does not exist")
 
     application = android.application_id()
 

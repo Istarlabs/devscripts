@@ -4,7 +4,8 @@
 `main.cpp`, how it registers QML types. Look there before inventing a structure.
 
 **Designing or changing a window: read `~/dev/tools/devscripts/claude/kde-style.md` first** - spacing, colours, structure, states,
-shortcuts and words that all our apps share.
+shortcuts and words that all our apps share. For a page on a phone read
+`~/dev/tools/devscripts/claude/kde-android-style.md` as well: what differs there.
 
 ## Use what KDE already has
 

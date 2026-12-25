@@ -15,6 +15,7 @@ Everything goes through the scripts; a missing step is added there, not typed as
 | Task | Command |
 | --- | --- |
 | Debug APK (MAUI) | `python3 Scripts/dotnet.py android build` |
+| APK for the emulator (Kirigami) | `python3 Scripts/cpp.py android build --emulator` |
 | Start, install, operate, photograph | `python3 Scripts/emulator.py ...` |
 | The app's log, its last crash | `python3 Scripts/logs.py --android [--crash]` |
 | XAML keys nobody defines | `python3 .claude/skills/android-app/check_xaml_keys.py <MAUI project>` |
@@ -23,7 +24,7 @@ Everything goes through the scripts; a missing step is added there, not typed as
 Settings are in `Scripts/project.toml`: `[android]`, `[android.emulator]`, `[android.signing]`, `[android.publish.NAME]`.
 
 **Designing or changing a page of a MAUI app: read [references/maui-style.md](references/maui-style.md) first** - sizes, colour names,
-page structure and states that all our apps share.
+page structure and states that all our apps share. **Of a Kirigami app: `~/dev/tools/devscripts/claude/kde-android-style.md`.**
 
 ## The loop
 
@@ -64,6 +65,19 @@ Keep steps 2 and 3 in a small script while working; they repeat dozens of times.
 - The arrow and the system's back gesture: same result, and unsaved input is asked about.
 - Leave the page and return: input, ticks and scroll position.
 - Undo, and what it undoes elsewhere (an order it had closed).
+
+## Kirigami traps
+
+- **The emulator needs its own build.** It is x86_64, our `.apk` is arm64, and the translation layer in between has no Vulkan: the
+  normal `.apk` dies at start (`Failed to create Vulkan instance: -3`). `cpp.py android build --emulator` configures with
+  `ANDROID_EMULATOR=ON`, for which the app selects OpenGL. A phone has Vulkan, so this never leaves the machine. Rendering
+  itself is therefore only tested on a phone.
+- **An icon that is not packed is an empty gap, without a message.** Every name in the QML, and every one KDE's own parts draw, stands
+  in `kirigami_package_breeze_icons`. Look for empty buttons and indented rows.
+- `set theme` and `set font` while the app runs: neither reaches it today. Restart with `do "close" "open"` for the theme; the
+  phone's font size is not followed at all unless the app does it itself.
+- `input swipe` is not a finger. What a gesture does not do in the emulator is checked on a phone before it is called broken.
+- `screen` reads names only from what QML gives an `Accessible.name`; a field without one is tapped with `--at X,Y`.
 
 ## .NET MAUI traps
 
