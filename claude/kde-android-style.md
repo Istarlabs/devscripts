@@ -35,7 +35,8 @@ Sizes are device-independent pixels, which is what QML counts in on Android.
 - **Tab bar with three to five entries** (`Kirigami.NavigationTabBar`), the last is **More**: settings, about, what is needed rarely. From
   40 `gridUnit` of width (landscape, tablet) it is the sidebar with the same entries in the same order.
 - **List**: a tap does the most frequent thing, and nothing final. Everything else is behind a "more" button in the row; a long press opens
-  the same menu. **No `SwipeListItem`**: its handle lies where Android reads "Back".
+  the same menu, from below: **one `BottomDrawer` that is kept**. A `ConvergentContextMenu` is destroyed on closing, and with a screen reader
+  on, Qt 6.11 crashed in every second try. **No `SwipeListItem`**: its handle lies where Android reads "Back".
 - "New" on a list is a `FloatingButton` at the bottom right, one per page, and not on the empty page, which has the button already. The list
   has enough margin at the end that it covers no row.
 - **A form is a page, not a dialog**: Save at the top right, where it stays in reach with the keyboard open, no Cancel, no tab bar. The arrow
@@ -58,8 +59,10 @@ Sizes are device-independent pixels, which is what QML counts in on Android.
 | First tab | leaves the app; what runs, goes on |
 
 For an app with `targetSdk` 36 the manifest needs `android:enableOnBackInvokedCallback="false"`: without it Back closes the app from
-everywhere, an open dialog included. With it Kirigami closes drawer and dialog, but **on a main page nothing happens any more** (Qt 6.11,
-KF 6.32), so the last two lines of the table are the app's own work.
+everywhere, an open dialog included. With it dialog, menu and layer close by themselves; **the drawer and the last two lines of the table
+are the app's own work** (Qt 6.11, KF 6.32). Take the key on the page stack, `pageStack.Keys.onShortcutOverride` and `onBackPressed`, as
+istar-countdown's `Main.qml` does. A `Shortcut` does not work: Kirigami 6.32 has one for Back that is always on, and of two neither is
+activated. Leaving is `moveTaskToBack()`; `Qt.quit()` ends what runs.
 
 **The outer 24 at the left and right belong to Back**: nothing there has to be dragged. No gesture is the only way to anything.
 
@@ -69,7 +72,7 @@ KF 6.32), so the last two lines of the table are the app's own work.
 | --- | --- |
 | Permission missing | asked for with the action that needs it, not at the first start. Refused: the app goes on, an `InlineMessage` says what is missing, with "Allow" |
 | Ended by Android | tab, running timer and typed text are back at the next start |
-| Due while the app is closed | a notification through Android's alarm; a Qt timer sleeps with the app |
+| Due while the app is closed | a notification through Android's alarm (istar-countdown's `CountdownAlarm.java`); a Qt timer sleeps with the app |
 | Not visible | draws and measures nothing |
 
 A message or button sits below its text, not beside it. A passive notification stands above the tab bar.

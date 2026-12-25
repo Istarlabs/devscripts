@@ -77,6 +77,8 @@ Keep steps 2 and 3 in a small script while working; they repeat dozens of times.
 - `set theme` and `set font` while the app runs: neither reaches it today. Restart with `do "close" "open"` for the theme; the
   phone's font size is not followed at all unless the app does it itself.
 - `input swipe` is not a finger. What a gesture does not do in the emulator is checked on a phone before it is called broken.
+- A Kirigami app is in front seconds before it has drawn anything (3 to 6 s in the emulator): `wait` for a text of the page before a
+  tap or a `shot`. And check that it still is in front before a tap by position: after Back that is the home screen.
 - `screen` reads names only from what QML gives an `Accessible.name`; a field without one is tapped with `--at X,Y`.
 
 ## .NET MAUI traps
