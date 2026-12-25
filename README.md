@@ -23,6 +23,8 @@ the hooks, skills and guideline blocks are for those who use it.
 
 - **Linux** and **Python 3.11+** (standard library only, `tomllib` for the config)
 - **git**, and the [GitHub CLI](https://cli.github.com) `gh` for `repo.py`'s issue, pull request and CI commands
+- optional: a Forgejo server instead of GitHub, named in `~/.config/devscripts/forgejo.toml`; `repo.py` then uses its API
+  and needs no `gh` for those repositories (`shared/repo/forgejo.py` has the format and the limits)
 - the toolchain of whatever a project builds: the .NET SDK, cargo, CMake, Godot, npm, rpmbuild, podman (`deploy.py`,
   `ops/server.py`, and `php.py` when there is no local PHP), `psql` for `db.py`, adb for the Android commands
 - **bash** and **jq** for the Claude Code hooks

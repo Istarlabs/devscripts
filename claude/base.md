@@ -56,6 +56,7 @@ run the `.test.sh` beside the one you touched.
   parsed or piped.
 - `gh` has no `--no-pager`, and `git` takes it only before the subcommand. `GH_PAGER=cat` and
   `GIT_PAGER=cat` work everywhere; `repo.py` sets both.
+- A repository whose `origin` is the local Forgejo works through the same `repo.py` commands; `gh` does not reach it.
 - The tools' output is localized (German): never `grep` a human-readable build or git message, use the
   scripts, which read the machine-readable forms.
 - Do not prefix commands with `cd`. The repository is the working directory and it stays that between

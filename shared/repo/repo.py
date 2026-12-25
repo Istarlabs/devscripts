@@ -12,6 +12,7 @@ machine's git and SDK are localized, so `grep`-ing for "nothing to commit" silen
 Everything below reads --porcelain or --json and never the human-readable text.
 
     python3 Scripts/repo.py init [--description T]    git init (unless there is one) + a private GitHub repo as origin + labels
+    python3 Scripts/repo.py init --forgejo            the same on the local Forgejo
     python3 Scripts/repo.py labels                    the shared labels and the project's [[repo.labels]], on an existing repo
     python3 Scripts/repo.py topics [--add T] [--remove T] [--repo OWNER/NAME]   the topics of the GitHub repository
     python3 Scripts/repo.py status                    branch, upstream, staged/unstaged, ahead/behind
@@ -76,6 +77,9 @@ Everything below reads --porcelain or --json and never the human-readable text.
     python3 Scripts/repo.py pr-edit 314 --add-label parked
     python3 Scripts/repo.py resolve [--apply]         the recurring append-only merge conflicts
 
+The issue, pull request, label, milestone and CI commands work on Forgejo too: a repository whose origin
+is a host in ~/.config/devscripts/forgejo.toml is asked there instead of on GitHub, see forgejo.py.
+
 Exit code is non-zero when a command fails or a guard refuses, so it can gate a chain.
 Guards refuse rather than half-apply: `branch` will not run with a dirty tree, `commit` and `push`
 refuse on master unless --allow-master, `pr-merge` refuses anything not reported mergeable - after
@@ -84,6 +88,7 @@ retarget and that is a pending job, not a problem.
 """
 import argparse
 import collections
+import functools
 import json
 import os
 import re
@@ -95,6 +100,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import NoReturn
 
+import forgejo
 from project import project
 
 SCRIPTS = str(project.root / "Scripts")
@@ -117,10 +123,23 @@ ASSIGNEE = "@me"
 ENV = {**os.environ, "GH_PAGER": "cat", "GIT_PAGER": "cat"}
 
 
+@functools.cache
+def forge():
+    """The Forgejo server this repository lives on, or None for GitHub. `init` decides it by --forgejo instead."""
+    return forgejo.for_checkout(REPO)
+
+
+def execute(command, text=None, capture=True):
+    """Every command goes through here, so that a `gh` line reaches Forgejo when that is where origin is."""
+    if command[0] == "gh" and (server := forge()):
+        return server.gh(command[1:], text, capture)
+
+    return subprocess.run(command, cwd=REPO, env=ENV, text=True, input=text, capture_output=capture)
+
+
 def run(command, check=True, capture=True):
     """Run a command in the repository root. Exits with its output when it fails and check is set."""
-    result = subprocess.run(command, cwd=REPO, env=ENV, text=True,
-                            capture_output=capture)
+    result = execute(command, capture=capture)
 
     if check and result.returncode != 0:
         sys.stderr.write((result.stderr or result.stdout or "").strip() + "\n")
@@ -135,7 +154,7 @@ def out(command):
 
 def run_with_input(command, text):
     """Run a command feeding it text on stdin, which is how message bodies avoid shell quoting."""
-    result = subprocess.run(command, cwd=REPO, env=ENV, text=True, input=text, capture_output=True)
+    result = execute(command, text)
 
     if result.returncode != 0:
         sys.stderr.write((result.stderr or result.stdout or "").strip() + "\n")
@@ -210,6 +229,14 @@ def command_init(arguments):
 
     if not os.path.isfile(os.path.join(REPO, ".gitignore")):
         refuse("no .gitignore - copy one in first, so the build directory is not committed by accident")
+
+    if arguments.forgejo is not None:
+        try:
+            server = forgejo.for_host(arguments.forgejo, REPO)
+        except forgejo.ForgejoError as error:
+            refuse(error)
+
+        globals()["forge"] = lambda: server
 
     name = arguments.name or project.get("name", os.path.basename(REPO))
 
@@ -1416,11 +1443,15 @@ SHARED_LABELS = [
 ]
 
 
+def wanted_labels():
+    return (forgejo.GITHUB_LABELS if forge() else []) + SHARED_LABELS + list(project.get("repo.labels", []))
+
+
 def create_labels():
     """Create (or update, `--force`) the shared labels and the project's own. Returns the names that failed."""
     failed = []
 
-    for label in SHARED_LABELS + list(project.get("repo.labels", [])):
+    for label in wanted_labels():
         command = ["gh", "label", "create", label["name"], "--force"]
 
         if label.get("color"):
@@ -1441,7 +1472,7 @@ def command_labels(_arguments):
     if failed:
         refuse(f"could not create: {', '.join(failed)}")
 
-    print(f"{len(SHARED_LABELS) + len(project.get('repo.labels', []))} labels in place")
+    print(f"{len(wanted_labels())} labels in place")
 
 
 def command_topics(arguments):
@@ -1894,7 +1925,7 @@ def command_pr_merge(arguments):
         refuse("pull request is a draft")
 
     if pull["mergeable"] != "MERGEABLE":
-        refuse(f"GitHub reports mergeable={pull['mergeable']}, "
+        refuse(f"reported as mergeable={pull['mergeable']}, "
                f"mergeStateStatus={pull['mergeStateStatus']}")
 
     # Deleting a branch that another open pull request is based on does not retarget that pull
@@ -2208,6 +2239,8 @@ def main():
                      "needs a .gitignore, refuses an existing origin")
     init.add_argument("--name", help="Repository name; default: name in project.toml")
     init.add_argument("--description", help="The one-line description shown on GitHub")
+    init.add_argument("--forgejo", nargs="?", const="", metavar="HOST",
+                      help="On the Forgejo server of ~/.config/devscripts/forgejo.toml instead of GitHub")
     init.add_argument("--public", action="store_true", help="Public instead of private")
 
     subparsers.add_parser(
