@@ -34,6 +34,10 @@ doing so. {PREFIX}_ANDROID_ADB and {PREFIX}_ANDROID_KEYSTORE override the two pa
     [android.publish.play]                Google Play: not built yet, refused with a message
     type = "play"
 
+    [android.emulator]                    what emulator.py starts (see there)
+    avd = "Test"
+    # sdk = "~/Android/Sdk"               default: the SDK the build uses
+
 `publish` is what `dotnet.py android publish` and `godot.py publish` share; without names it serves every
 target. An fdroid target gets the APK as <path>/incoming/{id}_{versionCode}.apk on that host and runs <path>/publish.sh there
 (ops/fdroid-repo/publish.sh of this checkout), which indexes it and signs the index with the repository key,
@@ -304,6 +308,24 @@ def publish_to_fdroid(apk, name, target, owner, dry_run):
             fail(f"target {name}: {' '.join(command)} failed")
 
     print(f"{name}: published {file_name} to {repository}")
+
+
+def emulator_sdk_path():
+    """The SDK that holds the emulator and its AVD images; it need not be the one the app is built with."""
+    configured = project.get("android.emulator.sdk")
+
+    return expand(configured) if configured else sdk_path()
+
+
+def emulator_apk():
+    """The .apk `emulator.py install` takes: the newest Debug one, or for CMake that of `cpp.py android build --emulator`."""
+    if not project.get("cpp"):
+        return newest_apk("Debug")
+
+    folder = Path(project.root) / project.get("cpp.build_dir", "build") / "android-emulator"
+    found = list(folder.glob("*_build_apk/*.apk"))
+
+    return max(found, key=lambda path: path.stat().st_mtime) if found else None
 
 
 def newest_apk(configuration, signed=True):

@@ -198,6 +198,7 @@ env_prefix = "{prefix}"
 # [android.emulator]                # `emulator.py start|tap|screen|shot`
 # avd = "Test"
 # pin = "1234"                      # its screen lock, if it has one
+# sdk = "~/Android/Sdk"             # the SDK that holds the emulator, when the build uses another one
 # [android.signing]                 # --release; the passwords stay in files
 # keystore = "~/.config/{lower}-signing/{lower}.keystore"
 # alias = "{lower}"

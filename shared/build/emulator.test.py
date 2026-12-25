@@ -78,5 +78,21 @@ assert refused("set", "font", "9")
 assert refused("key", "launch")
 assert refused("do", "tap Save", "start"), "only steps, and all are read before the first one runs"
 
+# A CMake project: the .apk made for the emulator, never the one for the phone, and the emulator's own SDK.
+android = emulator.android
+android.project.get = {"cpp": {"binary": "app"}, "android.sdk": "/build-sdk", "android.emulator.sdk": "/emulator-sdk"}.get
+android.project.root = Path(root.name)
+phone = Path(root.name) / "build" / "android" / "app_build_apk" / "app-arm64-v8a.apk"
+phone.parent.mkdir(parents=True)
+phone.touch()
+assert android.emulator_apk() is None
+made = Path(root.name) / "build" / "android-emulator" / "app_build_apk" / "app-arm64-v8a.apk"
+made.parent.mkdir(parents=True)
+made.touch()
+assert android.emulator_apk() == made
+assert (android.sdk_path(), android.emulator_sdk_path()) == ("/build-sdk", "/emulator-sdk")
+android.project.get = {"android.sdk": "/build-sdk"}.get
+assert android.emulator_sdk_path() == "/build-sdk"
+
 root.cleanup()
 print("ok")

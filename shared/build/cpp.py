@@ -39,6 +39,8 @@ and asking for permission again on every unique command line.
     python3 Scripts/cpp.py kde                      the KDE libraries on this machine: usable now, missing
                                                      their -devel, QML-only; * marks what this project uses
     python3 Scripts/cpp.py android build             a debug .apk with the Qt for Android toolchain, [android] in project.toml
+    python3 Scripts/cpp.py android build --emulator  the same for `emulator.py install`: its own build directory,
+                                                     configured with -DANDROID_EMULATOR=ON
     python3 Scripts/cpp.py android install           build, then adb install -r on the device
     python3 Scripts/cpp.py android install --no-build  install the .apk already built
     python3 Scripts/cpp.py android devices           connect the configured device, list what adb sees
@@ -1234,8 +1236,9 @@ def expand(value):
     return os.path.expanduser(str(value))
 
 
-def android_build_dir(release=False):
-    return os.path.join(BUILD_DIR, "android-release" if release else "android")
+def android_build_dir(variant=None):
+    """`variant` is "release", "emulator" or None for the debug build a phone gets."""
+    return os.path.join(BUILD_DIR, f"android-{variant}" if variant else "android")
 
 
 def android_abi():
@@ -1272,7 +1275,7 @@ def android_environment():
     return environment
 
 
-def android_configure(environment, release=False):
+def android_configure(environment, variant=None):
     """The configure step for the Android build tree: the desktop one, behind Qt's toolchain file.
 
     A cross build needs the host's Qt tools next to the target's Qt, which is QT_HOST_PATH. On Fedora
@@ -1321,21 +1324,26 @@ def android_configure(environment, release=False):
 
     # Without --release androiddeployqt makes a debuggable debug .apk; with it an unsigned release one,
     # which sign_android_apk signs afterwards.
-    if release:
+    if variant == "release":
         args.append("-DANDROIDDEPLOYQT_EXTRA_ARGS=--release")
 
-    configure(android_build_dir(release), args,
-              "Release" if release else project.get("android.build_type", BUILD_TYPE), environment)
+    # An x86_64 emulator runs an arm64 .apk through a translation layer that has no Vulkan
+    # (vkCreateInstance gives -3, VK_ERROR_INITIALIZATION_FAILED). The project's CMake files decide what the option does.
+    if variant == "emulator":
+        args.append("-DANDROID_EMULATOR=ON")
+
+    configure(android_build_dir(variant), args,
+              "Release" if variant == "release" else project.get("android.build_type", BUILD_TYPE), environment)
 
 
-def android_targets(environment, release=False):
+def android_targets(environment, variant=None):
     """The target names of the configured Android build tree. Ninja's `help` lists them as `name: phony`."""
-    completed = run(["cmake", "--build", android_build_dir(release), "--target", "help"], env=environment)
+    completed = run(["cmake", "--build", android_build_dir(variant), "--target", "help"], env=environment)
 
     return {line.split(":")[0].strip() for line in completed.stdout.splitlines() if ":" in line}
 
 
-def android_install_files(environment, release=False):
+def android_install_files(environment, variant=None):
     """Install what the project's install rules hold for Android into the staging root.
 
     An APK is not made from an install, but some of what goes into it is: the Breeze icon theme
@@ -1348,38 +1356,38 @@ def android_install_files(environment, release=False):
     if not prefix:
         return
 
-    completed = run(["cmake", "--install", android_build_dir(release), "--prefix", expand(prefix)], env=environment)
+    completed = run(["cmake", "--install", android_build_dir(variant), "--prefix", expand(prefix)], env=environment)
 
     if completed.returncode != 0:
         sys.stderr.write((completed.stderr or completed.stdout).strip() + "\n")
         sys.exit(completed.returncode)
 
 
-def newest_android_apk(release=False):
+def newest_android_apk(variant=None):
     """The .apk ECM's create-apk target wrote, or None. It sits in <target>_build_apk, named per ABI."""
-    found = sorted((Path(android_build_dir(release)) / f"{BINARY}_build_apk").glob(f"{BINARY}*-{android_abi()}.apk"),
+    found = sorted((Path(android_build_dir(variant)) / f"{BINARY}_build_apk").glob(f"{BINARY}*-{android_abi()}.apk"),
                    key=lambda path: path.stat().st_mtime)
 
     return found[-1] if found else None
 
 
-def build_android(clean, release=False):
+def build_android(clean, variant=None):
     """Build the .apk and return it, or None after printing why not."""
     environment = android_environment()
-    print(f"Building {BINARY} for Android ({android_abi()}{', release' if release else ''}) ...")
+    print(f"Building {BINARY} for Android ({android_abi()}{f', {variant}' if variant else ''}) ...")
     # The translations first, then the install, then the .apk: what install puts into the staging root
     # (the compiled .mo files, the icon theme) has to exist before androiddeployqt reads that root, and
     # ki18n_install's targets are part of ALL but not of create-apk. ALL itself is no way out: Qt adds an
     # .apk target of its own to it, which expects another layout than ECM's.
-    android_configure(environment, release)
+    android_configure(environment, variant)
     errors, warnings = [], []
 
-    if "pofiles" in android_targets(environment, release):
-        errors, warnings = build(False, android_build_dir(release), "pofiles", lambda: None, environment)
+    if "pofiles" in android_targets(environment, variant):
+        errors, warnings = build(False, android_build_dir(variant), "pofiles", lambda: None, environment)
 
     if not errors:
-        android_install_files(environment, release)
-        more_errors, more_warnings = build(clean, android_build_dir(release), f"create-apk-{BINARY}", lambda: None,
+        android_install_files(environment, variant)
+        more_errors, more_warnings = build(clean, android_build_dir(variant), f"create-apk-{BINARY}", lambda: None,
                                            environment)
         errors += more_errors
         warnings = sorted(set(warnings) | set(more_warnings))
@@ -1390,11 +1398,11 @@ def build_android(clean, release=False):
 
         return None
 
-    apk = newest_android_apk(release)
+    apk = newest_android_apk(variant)
 
     if apk is None:
         print(f"BUILD FAILED - the build succeeded but there is no {BINARY}*-{android_abi()}.apk "
-              f"under {os.path.relpath(android_build_dir(release), REPO)}/{BINARY}_build_apk")
+              f"under {os.path.relpath(android_build_dir(variant), REPO)}/{BINARY}_build_apk")
 
         return None
 
@@ -1445,8 +1453,13 @@ def command_android(arguments):
     build and install make a debug .apk. publish builds a release one in <build_dir>/android-release, signs
     it with [android.signing] and sends it to the [android.publish.*] targets (shared/lib/android.py).
     """
+    if arguments.emulator and arguments.action != "build":
+        sys.stderr.write("refused: --emulator goes with build; `emulator.py install` puts that .apk into the emulator.\n")
+
+        return 2
+
     if arguments.action == "publish":
-        apk = newest_android_apk(release=True) if arguments.no_build else build_android(arguments.clean, release=True)
+        apk = newest_android_apk("release") if arguments.no_build else build_android(arguments.clean, "release")
 
         if apk is None:
             if arguments.no_build:
@@ -1475,7 +1488,8 @@ def command_android(arguments):
 
         return 0
 
-    apk = newest_android_apk() if arguments.no_build else build_android(arguments.clean)
+    variant = "emulator" if arguments.emulator else None
+    apk = newest_android_apk(variant) if arguments.no_build else build_android(arguments.clean, variant)
 
     if apk is None:
         if arguments.no_build:
@@ -1605,6 +1619,7 @@ def main():
     android_command.add_argument("--no-build", action="store_true",
                                  help="install, publish: use the .apk already built")
     android_command.add_argument("--clean", action="store_true", help="build, publish: rebuild everything")
+    android_command.add_argument("--emulator", action="store_true", help="build: the .apk `emulator.py install` takes")
     android_command.add_argument("--target", action="append",
                                  help="publish: only this [android.publish.NAME] target (repeatable; default all)")
     android_command.add_argument("--dry-run", action="store_true", help="publish: build and sign, but send nothing")
