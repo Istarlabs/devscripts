@@ -8,8 +8,10 @@
 """
 
 import importlib.util
+import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -143,6 +145,30 @@ def build_a_project(root):
 
     code, output = script("run", "--", "a", "--b")
     assert code == 0 and "hello world a,--b" in output, output
+
+    # The server is there while the program runs and gone afterwards; one that listens already is left alone.
+    with socket.socket() as free:
+        free.bind(("localhost", 0))
+        port = free.getsockname()[1]
+    command = [sys.executable, "-m", "http.server", str(port)]
+    with_server = FILES["Scripts/project.toml"] + f"server = {json.dumps(command)}\nserver_port = {port}\n"
+    config.write_text(with_server, encoding="utf-8")
+    code, output = script("run", "--", "a")
+    assert code == 0 and "Starting the server" in output and "hello world a" in output, output
+    assert not java.is_listening(port)
+    running = subprocess.Popen(command, cwd=root / "src", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        while not java.is_listening(port):
+            assert running.poll() is None
+        code, output = script("run", "--", "a")
+        assert code == 0 and "Starting the server" not in output and java.is_listening(port), output
+    finally:
+        running.terminate()
+        running.wait()
+    config.write_text(with_server.replace("http.server", "no.such.server"), encoding="utf-8")
+    code, output = script("run")
+    assert code == 2 and "did not open port" in output and "no.such" in output and "hello" not in output, output
+    config.write_text(FILES["Scripts/project.toml"], encoding="utf-8")
 
     code, output = script("jar")
     assert code == 0, output

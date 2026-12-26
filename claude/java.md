@@ -24,7 +24,7 @@
 | Clean build, tests, licence lines | `python3 Scripts/java.py verify` |
 | Warnings by lint, or every hit of one lint | `python3 Scripts/java.py warnings [--code rawtypes]` |
 | Tests, with their output | `python3 Scripts/java.py test [NAME] [--details]` |
-| Run it | `python3 Scripts/java.py run -- ARGS` |
+| Run it, with the `[java] server` it talks to | `python3 Scripts/java.py run -- ARGS` |
 | A runnable jar | `python3 Scripts/java.py jar [--main CLASS]` |
 | Libraries and versions; newer releases (Maven) | `python3 Scripts/java.py packages [--outdated]` |
 | What the jars in `lib/` need and nobody has | `python3 Scripts/java.py packages --missing` |
