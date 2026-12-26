@@ -59,6 +59,7 @@ SHAREABLE = {
     "godot.py": "godot",
     "graph.py": None,
     "i18n.py": "i18n",
+    "java.py": "java",
     "logs.py": ("logs", "android"),
     "php.py": "php",
     "repo.py": None,
@@ -93,6 +94,7 @@ CLAUDE_BLOCKS = {
     "kde": "kde",
     "dotnet": "dotnet",
     "blazor": "istarnova",
+    "java": "java",
     "php": "php",
     "web": "web",
 }
@@ -237,7 +239,7 @@ licence = "AGPL-3.0-or-later"
 
 {other_languages}'''
 
-# One of these is written uncommented - whichever the repository looks like - and the other two
+# One of these is written uncommented - whichever the repository looks like - and the others
 # follow it commented out. A project that is two of them at once uncomments the second by hand;
 # guessing that from the file system would be wrong as often as it was right.
 LANGUAGES = {
@@ -279,6 +281,16 @@ install_root = "~/.local"
 # option = "BUILD_FUZZING"
 # seeds_dir = "fuzz/seeds"
 ''',
+    "java": '''[java]                              # plain javac; a Maven or Gradle project is refused
+# main_class = "com.example.Main"   # `run` and `jar` need it
+# sources = ["src"]
+# tests = ["test"]
+# libraries = ["lib"]               # searched for .jar files
+# release = 17
+# lint = "all,-serial"
+# jvm_args = []
+# test_jvm_args = ["-Djava.awt.headless=true"]
+''',
 }
 
 
@@ -303,6 +315,10 @@ def detect_language(root):
 
     if (root / "CMakeLists.txt").is_file():
         return "cpp"
+
+    # Eclipse writes .classpath; without one, any source under src/ says the same.
+    if (root / ".classpath").is_file() or next((root / "src").rglob("*.java"), None):
+        return "java"
 
     return "dotnet"
 

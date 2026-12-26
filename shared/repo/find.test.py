@@ -112,6 +112,15 @@ def main():
            declares("rust", "run", "pub fn run() {")],
           [True, False, True])
 
+    check("java: a record, a method and a field declare the symbol; a call, a return and a new do not",
+          [declares("java", "Coords", "public record Coords(int x, int y) {"),
+           declares("java", "getStench", "\tpublic int getStench() {"),
+           declares("java", "food", "    private final Map<Coords, Integer> food = new HashMap<>();"),
+           declares("java", "getStench", "        stench = cell.getStench();"),
+           declares("java", "distance", "        return distance;"),
+           declares("java", "Coords", "        return new Coords(x, y);")],
+          [True, True, True, False, False, False])
+
     if FAILURES:
         print(f"\n{len(FAILURES)} check(s) FAILED")
         return 1

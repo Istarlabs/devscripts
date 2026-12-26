@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Pascal Klose
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+"""Checks how java.py reads javac and jdeps, and builds a small project with the real JDK when there is one:
+
+    python3 ~/dev/tools/devscripts/shared/build/java.test.py
+"""
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CHECKOUT = os.path.dirname(os.path.dirname(HERE))
+PATHS = [CHECKOUT, *(entry.path for entry in os.scandir(os.path.dirname(HERE)) if entry.is_dir())]
+
+# Importing the module looks up its project; this checkout carries its own Scripts/project.toml.
+os.environ.setdefault("DEVSCRIPTS_PROJECT", CHECKOUT)
+sys.path[:0] = PATHS
+
+spec = importlib.util.spec_from_file_location("java_script", os.path.join(HERE, "java.py"))
+java = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(java)
+
+# The source line and the caret below a finding are not findings, a repeated one counts once, and a warning
+# about the whole build has no position.
+errors, warnings = java.diagnostics("""src/a/Main.java:53: warning: [rawtypes] found raw type: JComboBox
+\tJComboBox comboBox = new JComboBox();
+\t^
+  missing type arguments for generic class JComboBox<E>
+src/a/Main.java:53: warning: [rawtypes] found raw type: JComboBox
+warning: [options] source value 8 is obsolete and will be removed in a future release
+src/a/Main.java:86: error: incompatible types: String cannot be converted to int
+Note: src/a/Main.java uses unchecked or unsafe operations.
+1 error
+2 warnings
+""")
+main_file = os.path.join(java.REPO, "src/a/Main.java")
+assert errors == [(main_file, 86, "", "incompatible types: String cannot be converted to int")], errors
+assert warnings == [("", 0, "options", "source value 8 is obsolete and will be removed in a future release"),
+                    (main_file, 53, "rawtypes", "found raw type: JComboBox")], warnings
+
+assert java.class_name("// x\npackage a.b;\nclass CTest {}", "CTest") == "a.b.CTest"
+assert java.class_name("class CTest {}", "CTest") == "CTest"
+
+# No manifest line may be longer than 72 bytes, and joining the continuations gives the value back.
+text = java.manifest("com.example.Main", [f"library-number-{number}.jar" for number in range(20)])
+assert all(len(line.encode()) <= 72 for line in text.splitlines()), text
+assert text.replace("\n ", "").splitlines()[1].split()[-1] == "lib/library-number-19.jar", text
+
+missing = java.missing_packages("""jaxb-impl.jar -> not found
+   com.sun.A                    -> javax.activation.DataSource            not found
+   com.sun.B                    -> javax.activation.DataHandler           not found
+logback.jar -> not found
+   ch.qos.C                     -> javax.activation.DataSource            not found
+""")
+assert missing == {"javax.activation": {"jaxb-impl.jar": 2, "logback.jar": 1}}, missing
+
+FILES = {
+    "Scripts/project.toml": 'name = "demo"\n[java]\nmain_class = "app.Main"\nlibraries = ["my libs"]\n',
+    "src/app/Main.java": """package app;
+public class Main {
+    public static String text() throws Exception {
+        try (var in = Main.class.getResourceAsStream("/greeting.txt")) { return new String(in.readAllBytes()); }
+    }
+    public static void main(String[] args) throws Exception {
+        System.out.println(text() + lib.Helper.name() + String.join(",", args));
+    }
+}
+""",
+    "src/greeting.txt": "hello ",
+    "test/app/MainTest.java": """package app;
+public class MainTest {
+    public static void main(String[] args) throws Exception { assert Main.text().equals("hello ") : Main.text(); }
+}
+""",
+}
+
+
+def build_a_project(root):
+    """A folder with a space, a library, a resource, a test, and a run from the finished jar."""
+    for name, content in FILES.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(content, encoding="utf-8")
+
+    helper = root / "helper" / "lib" / "Helper.java"
+    helper.parent.mkdir(parents=True)
+    helper.write_text('package lib; public class Helper { public static String name() { return "world "; } }')
+    (root / "my libs").mkdir()
+    subprocess.run(["javac", "-d", root / "helper", helper], check=True, capture_output=True)
+    subprocess.run(["jar", "--create", "--file", root / "my libs" / "helper.jar", "-C", root / "helper", "lib/Helper.class"],
+                   check=True, capture_output=True)
+
+    def script(*arguments):
+        completed = subprocess.run([sys.executable, os.path.join(HERE, "java.py"), *arguments], cwd=root, text=True,
+                                   env={**os.environ, "DEVSCRIPTS_PROJECT": str(root), "PYTHONPATH": os.pathsep.join(PATHS)},
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return completed.returncode, completed.stdout
+
+    code, output = script("verify")
+    assert code == 0 and "1 passed, 0 failed" in output, output
+
+    config = root / "Scripts" / "project.toml"
+    config.write_text(FILES["Scripts/project.toml"] + "[spdx]\nholder = \"me\"\n", encoding="utf-8")
+    code, output = script("verify")
+    assert code == 0 and "not a git repository" in output, output
+    subprocess.run(["git", "init", "-q", root], check=True)
+    code, output = script("verify")
+    assert code == 1 and "src/app/Main.java" in output.partition("Checking SPDX")[2], output
+    config.write_text(FILES["Scripts/project.toml"], encoding="utf-8")
+
+    code, output = script("run", "--", "a", "--b")
+    assert code == 0 and "hello world a,--b" in output, output
+
+    code, output = script("jar")
+    assert code == 0, output
+    started = subprocess.run(["java", "-jar", root / "build" / "dist" / "demo.jar", "x"], cwd="/", capture_output=True, text=True)
+    assert started.stdout.strip() == "hello world x", started
+
+    # A class whose source is gone must not keep the build green.
+    (root / "src" / "app" / "Gone.java").write_text("package app; class Gone {}", encoding="utf-8")
+    assert script("verify", "--quick")[0] == 0 and (root / "build/classes/app/Gone.class").is_file()
+    (root / "src" / "app" / "Gone.java").unlink()
+    assert script("verify", "--quick")[0] == 0 and not (root / "build/classes/app/Gone.class").exists()
+
+    (root / "src" / "greeting.txt").write_text("bye ", encoding="utf-8")
+    code, output = script("verify")
+    assert code == 1 and "app.MainTest: FAILED" in output and "AssertionError: bye" in output, output
+
+    assert script("test", "NoSuchName")[0] == 1
+
+    (root / "src" / "app" / "Broken.java").write_text("package app; class Broken { int x = ; }", encoding="utf-8")
+    code, output = script("verify")
+    assert code == 1 and "src/app/Broken.java:1" in output and "BUILD FAILED" in output, output
+
+    (root / "pom.xml").write_text("<project/>", encoding="utf-8")
+    code, output = script("verify")
+    assert code == 2 and "pom.xml" in output, output
+
+
+if shutil.which("javac"):
+    with tempfile.TemporaryDirectory(prefix="java test ") as folder:
+        build_a_project(Path(folder))
+else:
+    print("no javac here - the project build was not checked")
+
+print("ok")

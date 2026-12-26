@@ -69,6 +69,7 @@ check DENY 'cmake --build build -j8'
 check DENY 'cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo'
 check DENY 'ctest --test-dir build --output-on-failure'
 check DENY 'cmake --install build'
+check DENY 'javac -nowarn -d build -cp "lib/*" -sourcepath src src/app/Main.java'
 # The NO_SCRIPT=1 opt-out was removed on 2026/08/21 - it has to be refused like any other prefix.
 check DENY 'NO_SCRIPT=1 \grep -rn "x" .'
 check DENY 'NO_SCRIPT=1 \find . -name "*.razor"'
@@ -119,6 +120,9 @@ check ALLOW 'python3 Scripts/repo.py leaks'
 check ALLOW 'python3 Scripts/find.py "some text" --text'
 check ALLOW 'python3 Scripts/cpp.py verify'
 check ALLOW 'python3 Scripts/rust.py verify'
+check ALLOW 'python3 Scripts/java.py verify'
+check ALLOW 'java -jar build/dist/app.jar'
+check ALLOW 'javap -cp lib/app.jar com.example.Main'
 # cargo run/add/fetch/tree stay available, and so do ffmpeg and ffprobe - measuring a real file by
 # hand is the point in dolphin-video-converter, and no script replaces a one-off probe.
 check ALLOW 'cargo run -- --analyze-only file.mkv'

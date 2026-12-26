@@ -15,7 +15,7 @@ python3 Scripts/find.py OrderService      # where a symbol is declared and used
 almost 500 lines between two repositories, and a fix made in one reached the others by hand, which mostly meant
 never. One checkout means a fix is made once.
 
-It is opinionated and grew out of one person's projects: .NET/Blazor, Rust, C++/Qt/KDE, Godot, PHP and web projects
+It is opinionated and grew out of one person's projects: .NET/Blazor, Rust, C++/Qt/KDE, Java, Godot, PHP and web projects
 on Fedora Linux, worked on with [Claude Code](https://claude.com/claude-code). The scripts work without Claude Code;
 the hooks, skills and guideline blocks are for those who use it.
 
@@ -25,7 +25,7 @@ the hooks, skills and guideline blocks are for those who use it.
 - **git**, and the [GitHub CLI](https://cli.github.com) `gh` for `repo.py`'s issue, pull request and CI commands
 - optional: a Forgejo server instead of GitHub, named in `~/.config/devscripts/forgejo.toml`; `repo.py` then uses its API
   and needs no `gh` for those repositories (`shared/repo/forgejo.py` has the format and the limits)
-- the toolchain of whatever a project builds: the .NET SDK, cargo, CMake, Godot, npm, rpmbuild, podman (`deploy.py`,
+- the toolchain of whatever a project builds: the .NET SDK, cargo, CMake, a JDK, Godot, npm, rpmbuild, podman (`deploy.py`,
   `ops/server.py`, and `php.py` when there is no local PHP), `psql` for `db.py`, adb for the Android commands
 - **bash** and **jq** for the Claude Code hooks
 - optional: [graphify](https://pypi.org/project/graphifyy/) (`uv tool install graphifyy`) for `graph.py`,
