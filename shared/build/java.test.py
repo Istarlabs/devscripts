@@ -36,14 +36,36 @@ errors, warnings = java.diagnostics("""src/a/Main.java:53: warning: [rawtypes] f
 src/a/Main.java:53: warning: [rawtypes] found raw type: JComboBox
 warning: [options] source value 8 is obsolete and will be removed in a future release
 src/a/Main.java:86: error: incompatible types: String cannot be converted to int
+src/a/Main.java:90: error: cannot find symbol
+	foo(new Bar());
+	        ^
+  symbol:   class Bar
+  location: class Main
 Note: src/a/Main.java uses unchecked or unsafe operations.
 1 error
 2 warnings
 """)
 main_file = os.path.join(java.REPO, "src/a/Main.java")
-assert errors == [(main_file, 86, "", "incompatible types: String cannot be converted to int")], errors
+assert errors == [(main_file, 86, "", "incompatible types: String cannot be converted to int"),
+                  (main_file, 90, "", "cannot find symbol: class Bar")], errors
 assert warnings == [("", 0, "options", "source value 8 is obsolete and will be removed in a future release"),
                     (main_file, 53, "rawtypes", "found raw type: JComboBox")], warnings
+
+# Maven names the column too, and repeats every error in its summary.
+errors, warnings = java.diagnostics("""[WARNING] /p/A.java:[3,8] [deprecation] stop() in Thread has been deprecated
+[WARNING] bootstrap class path not set in conjunction with -source 1.6
+[ERROR] /p/A.java:[40,42] constant string too long
+[ERROR] /p/A.java:[41,2] cannot find symbol
+[ERROR]   symbol:   class Bar
+[ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.15.0:compile
+[ERROR] /p/A.java:[40,42] constant string too long
+""")
+assert errors == [("/p/A.java", 40, "", "constant string too long"),
+                  ("/p/A.java", 41, "", "cannot find symbol: class Bar")], errors
+assert warnings == [("/p/A.java", 3, "deprecation", "stop() in Thread has been deprecated")], warnings
+
+library = java.MAVEN_LIBRARY.match("[INFO]    org.primefaces:primefaces:jar:4.0:compile -- module primefaces")
+assert library.groups() == ("org.primefaces:primefaces", "4.0", "compile"), library
 
 assert java.class_name("// x\npackage a.b;\nclass CTest {}", "CTest") == "a.b.CTest"
 assert java.class_name("class CTest {}", "CTest") == "CTest"
@@ -138,9 +160,28 @@ def build_a_project(root):
     code, output = script("verify")
     assert code == 1 and "src/app/Broken.java:1" in output and "BUILD FAILED" in output, output
 
-    (root / "pom.xml").write_text("<project/>", encoding="utf-8")
+    # The cause is named, not only the hundred places it shows up in.
+    (root / "src" / "app" / "Broken.java").write_text(
+        "package app; import javax.xml.bind.JAXBContext; class Broken { JAXBContext context; }", encoding="utf-8")
     code, output = script("verify")
-    assert code == 2 and "pom.xml" in output, output
+    assert code == 1 and "left the JDK" in output and "cannot find symbol: class JAXBContext" in output, output
+
+    (root / "src" / "app" / "Broken.java").write_text("\ufeffpackage app; class Broken { }", encoding="utf-8")
+    code, output = script("verify")
+    assert code == 1 and "byte order mark" in output, output
+    (root / "src" / "app" / "Broken.java").unlink()
+
+    # A second program gets its own jar, and the first one stays.
+    code, output = script("jar", "--main", "app.Other")
+    assert code == 0 and {path.name for path in (root / "build/dist").glob("*.jar")} == {"demo.jar", "Other.jar"}, output
+
+    (root / "build.gradle").write_text("", encoding="utf-8")
+    code, output = script("verify")
+    assert code == 2 and "Gradle" in output, output
+
+    (root / "pom.xml").write_text("<project/>", encoding="utf-8")
+    code, output = script("run")
+    assert code == 2 and "without Maven" in output, output
 
 
 if shutil.which("javac"):

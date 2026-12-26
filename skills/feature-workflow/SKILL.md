@@ -109,7 +109,7 @@ The project's language script is the first choice for building, testing and chec
 | .NET (also Godot with C#) | `python3 Scripts/dotnet.py verify` | `python3 Scripts/dotnet.py packages --vulnerable` |
 | Rust | `python3 Scripts/rust.py verify` | `python3 Scripts/rust.py packages` |
 | C++ / Qt / KDE | `python3 Scripts/cpp.py verify` | - |
-| Java (javac, no build tool) | `python3 Scripts/java.py verify` | `python3 Scripts/java.py packages` |
+| Java (javac or Maven) | `python3 Scripts/java.py verify` | `python3 Scripts/java.py packages` |
 | PHP | `python3 Scripts/php.py verify` | - |
 | JavaScript / TypeScript | `python3 Scripts/web.py verify` | - |
 

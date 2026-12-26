@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2026 Pascal Klose
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""One entry point for the routine Java chores in a project without a build tool.
+"""One entry point for the routine Java chores: javac alone, or Maven where there is a pom.xml.
 
-For the shape an Eclipse project has: sources in src/, tests in test/, the libraries as .jar files in
-lib/, and `javac` from the JDK. The same reasoning as `rust.py` and `cpp.py`: fixed flags, English
-diagnostics on a German machine, one command. A Maven or Gradle project is refused, not half-built.
+Without a pom.xml it expects the shape an Eclipse project has: sources in src/, tests in test/, the
+libraries as .jar files in lib/, and `javac` from the JDK. The same reasoning as `rust.py` and `cpp.py`:
+fixed flags, English diagnostics on a German machine, one command. A Gradle project is refused.
 
     python3 Scripts/java.py verify                    clean build + tests + licence lines
     python3 Scripts/java.py verify --quick            build only
@@ -15,7 +15,7 @@ diagnostics on a German machine, one command. A Maven or Gradle project is refus
     python3 Scripts/java.py warnings --code rawtypes  every occurrence of one lint
     python3 Scripts/java.py test [filter] [--details] the test classes, with their output
     python3 Scripts/java.py run [--main CLASS] -- ARGS    build, then run [java] main_class
-    python3 Scripts/java.py jar                       a jar that runs with `java -jar`, the libraries beside it
+    python3 Scripts/java.py jar [--main CLASS]        a jar that runs with `java -jar`, the libraries beside it
     python3 Scripts/java.py packages                  the libraries and the version each one states
     python3 Scripts/java.py packages --missing        packages the libraries use that neither they nor the JDK
                                                       have (jdeps); a NoClassDefFoundError before it happens
@@ -23,6 +23,11 @@ diagnostics on a German machine, one command. A Maven or Gradle project is refus
 
 A test is a class in the test folders whose name ends in Test and which has a main method: it passes when
 it exits with 0. Assertions are on (-ea).
+
+With a pom.xml, verify, warnings, test, packages and toolchain go through Maven, and what is built is in
+target/. It is the local `mvn`, or a throw-away podman container when [java] image is set: a project that
+asks for Java 6 or 7 needs a JDK no distribution ships any more, and
+docker.io/library/maven:3.9-eclipse-temurin-8 has one. Its downloads stay in a podman volume.
 
 `verify` reports warnings on the lines this branch changed separately from the ones that were already
 there. Exit code is non-zero when the build, a test or the licence check fails.
@@ -37,6 +42,7 @@ there. Exit code is non-zero when the build, a test or the licence check fails.
     lint = "all,-serial"                # javac -Xlint; default "all"
     jvm_args = []                       # for run
     test_jvm_args = []                  # for test, e.g. ["-Djava.awt.headless=true"]
+    image = ""                          # Maven only: the container to build in
 """
 import argparse
 import collections
@@ -67,7 +73,13 @@ TEST_JVM_ARGS = project.get("java.test_jvm_args", [])
 CLASSES = BUILD_DIR / "classes"
 TEST_CLASSES = BUILD_DIR / "test-classes"
 
-BUILD_TOOLS = ("pom.xml", "build.gradle", "build.gradle.kts")
+MAVEN = (project.root / "pom.xml").is_file()
+MAVEN_IMAGE = project.get("java.image", "")
+GRADLE_FILES = ("build.gradle", "build.gradle.kts")
+
+# In the JDK up to Java 10 and gone with 11, so code from before then compiles without a library there.
+LEFT_THE_JDK = ("javax.xml.bind", "javax.activation", "javax.annotation", "javax.jws", "javax.xml.ws",
+                "javax.xml.soap", "javax.transaction", "org.omg")
 
 # JAVA_TOOL_OPTIONS makes every JDK tool print "Picked up JAVA_TOOL_OPTIONS: ..." in front of its answer. The
 # tools whose output is read here do without it; a program that is run or tested keeps it.
@@ -75,6 +87,12 @@ TOOL_ENV = {name: value for name, value in os.environ.items() if name != "JAVA_T
 
 DIAGNOSTIC = re.compile(r"^(?:(?P<path>.+?\.java):(?P<line>\d+): )?(?P<level>warning|error): "
                         r"(?:\[(?P<code>[\w.-]+)\] )?(?P<text>.+)$")
+MAVEN_DIAGNOSTIC = re.compile(r"^\[(?P<level>WARNING|ERROR)\] (?P<path>/.+?\.java):\[(?P<line>\d+),\d+\] "
+                              r"(?:\[(?P<code>[\w.-]+)\] )?(?P<text>.+)$")
+SYMBOL = re.compile(r"^(?:\[ERROR\])?\s+symbol:\s+(?P<symbol>.+)$")
+NO_PACKAGE = re.compile(r"^package (?P<name>\S+) does not exist$")
+MAVEN_RESULT = re.compile(r"Tests run:|Tests are skipped|No tests to run|Building (?:jar|war|ear):")
+MAVEN_LIBRARY = re.compile(r"^\[INFO\]\s+(?P<name>[^\s:]+:[^\s:]+):[^\s:]+:(?P<version>[^\s]+):(?P<scope>\w+)\b")
 HAS_MAIN = re.compile(r"\bstatic\s+void\s+main\s*\(")
 PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
 JDEPS_MISSING = re.compile(r"^\s+\S+\s+->\s+(?P<name>\S+)\s+not found$")
@@ -108,23 +126,29 @@ def classpath(*entries):
 
 
 def diagnostics(output):
-    """(errors, warnings) out of javac's English output, each entry (absolute path, line, lint, message).
+    """(errors, warnings) out of the English output of javac or Maven, each entry (absolute path, line, lint,
+    message).
 
     An entry without a position belongs to the whole build, such as a bad --release; its path is "".
+    "cannot find symbol" gets the symbol, which javac prints a few lines further down.
     """
     errors, warnings = [], []
 
     for line in output.splitlines():
-        match = DIAGNOSTIC.match(line)
+        if (symbol := SYMBOL.match(line)) and errors and errors[-1][3] == "cannot find symbol":
+            errors[-1] = (*errors[-1][:3], f"cannot find symbol: {' '.join(symbol['symbol'].split())}")
+
+        match = DIAGNOSTIC.match(line) or MAVEN_DIAGNOSTIC.match(line)
 
         if not match:
             continue
 
         path = os.path.normpath(os.path.join(REPO, match["path"])) if match["path"] else ""
         entry = (path, int(match["line"] or 0), match["code"] or "", match["text"].strip())
-        (errors if match["level"] == "error" else warnings).append(entry)
+        (errors if match["level"].lower() == "error" else warnings).append(entry)
 
-    return errors, sorted(set(warnings))
+    # Maven prints every error a second time in its summary.
+    return list(dict.fromkeys(errors)), sorted(set(warnings))
 
 
 def compile_folders(folders, target, compile_classpath):
@@ -169,10 +193,48 @@ def compile_folders(folders, target, compile_classpath):
     return errors, warnings
 
 
+def maven(*goals):
+    """Run Maven, in the container of [java] image when there is one. The project is mounted at its own path,
+    so what Maven says about a file is true outside as well."""
+    command = ["mvn", "--batch-mode", "--no-transfer-progress", *goals]
+
+    if MAVEN_IMAGE:
+        command = ["podman", "run", "--rm", "-v", f"{REPO}:{REPO}:Z", "-v", "devscripts-maven:/root/.m2",
+                   "-w", REPO, MAVEN_IMAGE, *command]
+
+    if shutil.which(command[0]) is None:
+        refuse(f"{command[0]} not found - 'sudo dnf install {'podman' if MAVEN_IMAGE else 'maven'}'" + (
+            "" if MAVEN_IMAGE else ", or set [java] image to build in a container"))
+
+    return subprocess.run(command, cwd=REPO, env={**TOOL_ENV, "MAVEN_OPTS": "-Duser.language=en"},
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+
+
+def show_maven_errors(output):
+    lines = [line for line in output.splitlines() if line.startswith("[ERROR]") and "[Help" not in line]
+    print("\n".join(f"    {line}" for line in (lines or output.splitlines())[:20]))
+
+
+def build_with_maven():
+    print("Building (mvn) ...")
+    completed = maven("clean", "test-compile", "-Dmaven.compiler.showWarnings=true",
+                      "-Dmaven.compiler.showDeprecation=true")
+    errors, warnings = diagnostics(completed.stdout)
+
+    if completed.returncode != 0 and not errors:
+        show_maven_errors(completed.stdout)
+        sys.exit(completed.returncode)
+
+    return errors, warnings
+
+
 def build(with_tests=True):
     """Compile the sources and then the tests; returns (errors, warnings) of both."""
-    if tool := next((name for name in BUILD_TOOLS if (project.root / name).is_file()), None):
-        refuse(f"{tool} belongs to a build tool, and java.py builds with javac alone")
+    if MAVEN:
+        return build_with_maven()
+
+    if tool := next((name for name in GRADLE_FILES if (project.root / name).is_file()), None):
+        refuse(f"{tool} belongs to Gradle, and java.py builds with javac or Maven")
 
     if shutil.which("javac") is None:
         refuse("javac not found - 'sudo dnf install java-latest-openjdk-devel'")
@@ -199,6 +261,22 @@ def show(entries, limit=20):
         print(f"    ... and {len(entries) - limit} more")
 
 
+def show_causes(errors):
+    """What stands behind a wall of errors: one missing library causes hundreds of them."""
+    missing = collections.Counter(match["name"] for *_, text in errors if (match := NO_PACKAGE.match(text)))
+
+    if missing:
+        print("\n  Packages that no library has:")
+
+    for name, count in missing.most_common():
+        left = any(f"{name}.".startswith(f"{gone}.") for gone in LEFT_THE_JDK)
+        print(f"    {name:<44} {count:>4}{'  left the JDK with Java 11, needs a library now' if left else ''}")
+
+    if marked := sorted({relative(path) for path, *_, text in errors if r"'\ufeff'" in text}):
+        print("\n  These start with a byte order mark, which javac refuses. Save them as UTF-8 without one:")
+        print("\n".join(f"    {path}" for path in marked))
+
+
 def build_or_report(with_tests=True):
     """The warnings of a build that worked, or None after its errors were printed."""
     errors, warnings = build(with_tests)
@@ -206,6 +284,7 @@ def build_or_report(with_tests=True):
     if errors:
         print(f"\nBUILD FAILED - {len(errors)} error(s):\n")
         show(errors)
+        show_causes(errors)
 
         return None
 
@@ -320,7 +399,27 @@ def find_tests():
     return runnable, junit
 
 
+def run_maven_tests(name_filter, details):
+    """All of `mvn verify`, so the .jar or .war is built too; with a filter only the matching tests."""
+    print("\nTesting (mvn) ...")
+    completed = maven("test", f"-Dtest=*{name_filter}*") if name_filter else maven("verify")
+
+    if details:
+        print(completed.stdout)
+    elif completed.returncode != 0:
+        show_maven_errors(completed.stdout)
+    else:
+        results = [line for line in completed.stdout.splitlines() if MAVEN_RESULT.search(line)]
+        # Surefire prints a line per class and then the total; the last ones are the answer.
+        print("\n".join(f"  {line.removeprefix('[INFO] ')}" for line in results[-2:]))
+
+    return 1 if completed.returncode else 0
+
+
 def run_tests(name_filter, details):
+    if MAVEN:
+        return run_maven_tests(name_filter, details)
+
     runnable, junit = find_tests()
 
     if junit:
@@ -372,12 +471,15 @@ def command_test(arguments):
     return 1 if build_or_report() is None else run_tests(arguments.filter, arguments.details)
 
 
-def main_class():
-    return MAIN_CLASS or refuse('no main class: set [java] main_class = "com.example.Main" in Scripts/project.toml')
+def main_class(arguments):
+    if MAVEN:
+        refuse(f"'{arguments.command}' is for projects without Maven; 'verify' leaves the .jar or .war in target/")
+
+    return arguments.main or MAIN_CLASS or refuse('no main class: set [java] main_class = "com.example.Main" in Scripts/project.toml')
 
 
 def command_run(arguments):
-    name = arguments.main or main_class()
+    name = main_class(arguments)
 
     if build_or_report(with_tests=False) is None:
         return 1
@@ -403,9 +505,12 @@ def manifest(main, jars):
     return text
 
 
-def command_jar(_arguments):
-    """build/dist/<name>.jar with the libraries in build/dist/lib, where its manifest looks for them."""
-    main, jars = main_class(), libraries()
+def command_jar(arguments):
+    """build/dist/<name>.jar with the libraries in build/dist/lib, where its manifest looks for them.
+
+    With --main it is named after that class, so a project with two programs gets two jars.
+    """
+    main, jars = main_class(arguments), libraries()
 
     if doubled := [name for name, count in collections.Counter(jar.name for jar in jars).items() if count > 1]:
         refuse(f"more than one library is called {', '.join(doubled)}")
@@ -414,13 +519,13 @@ def command_jar(_arguments):
         return 1
 
     dist = BUILD_DIR / "dist"
-    shutil.rmtree(dist, ignore_errors=True)
+    shutil.rmtree(dist / "lib", ignore_errors=True)
     (dist / "lib").mkdir(parents=True)
 
     for jar in jars:
         shutil.copy2(jar, dist / "lib")
 
-    target = dist / f"{project.name}.jar"
+    target = dist / f"{arguments.main.rpartition('.')[2] if arguments.main else project.name}.jar"
 
     with tempfile.NamedTemporaryFile("w", suffix=".mf", encoding="utf-8") as handle:
         handle.write(manifest(main, [jar.name for jar in jars]))
@@ -470,7 +575,29 @@ def missing_packages(output):
     return missing
 
 
+def command_maven_packages():
+    completed = maven("dependency:list")
+    found = sorted({match.groups() for line in completed.stdout.splitlines()
+                    if (match := MAVEN_LIBRARY.match(line))})
+
+    if completed.returncode != 0:
+        show_maven_errors(completed.stdout)
+
+        return completed.returncode
+
+    print(f"{len(found)} librar{'y' if len(found) == 1 else 'ies'}, those of the libraries included:\n")
+
+    for name, version, scope in found:
+        print(f"  {name:<64} {version:<24} {scope}")
+
+    return 0
+
+
 def command_packages(arguments):
+    if MAVEN:
+        return refuse("Maven resolves what the libraries need; --missing is for a lib folder") \
+            if arguments.missing else command_maven_packages()
+
     jars = libraries()
 
     if not jars:
@@ -511,6 +638,11 @@ def command_packages(arguments):
 
 
 def command_toolchain(_arguments):
+    if MAVEN:
+        print(maven("--version").stdout.strip())
+
+        return 0
+
     for tool in ("java", "javac"):
         if shutil.which(tool) is None:
             print(f"{tool} not found")
@@ -553,8 +685,9 @@ def main():
     run_command.add_argument("arguments", nargs=argparse.REMAINDER, help="Passed to the program unchanged")
     run_command.set_defaults(handler=command_run)
 
-    subparsers.add_parser("jar", help="A runnable jar with the libraries beside it") \
-        .set_defaults(handler=command_jar)
+    jar = subparsers.add_parser("jar", help="A runnable jar with the libraries beside it")
+    jar.add_argument("--main", metavar="CLASS", help="Another class than [java] main_class; it names the jar")
+    jar.set_defaults(handler=command_jar)
 
     packages = subparsers.add_parser("packages", help="The libraries and their versions")
     packages.add_argument("--missing", action="store_true", help="Packages the libraries use that nothing provides")

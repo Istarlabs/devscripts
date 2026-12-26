@@ -281,7 +281,7 @@ install_root = "~/.local"
 # option = "BUILD_FUZZING"
 # seeds_dir = "fuzz/seeds"
 ''',
-    "java": '''[java]                              # plain javac; a Maven or Gradle project is refused
+    "java": '''[java]                              # javac alone, or Maven where there is a pom.xml
 # main_class = "com.example.Main"   # `run` and `jar` need it
 # sources = ["src"]
 # tests = ["test"]
@@ -290,6 +290,7 @@ install_root = "~/.local"
 # lint = "all,-serial"
 # jvm_args = []
 # test_jvm_args = ["-Djava.awt.headless=true"]
+# image = "docker.io/library/maven:3.9-eclipse-temurin-8"   # Maven in a container, for an old Java version
 ''',
 }
 

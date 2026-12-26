@@ -70,6 +70,7 @@ check DENY 'cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo'
 check DENY 'ctest --test-dir build --output-on-failure'
 check DENY 'cmake --install build'
 check DENY 'javac -nowarn -d build -cp "lib/*" -sourcepath src src/app/Main.java'
+check DENY 'mvn -q clean package'
 # The NO_SCRIPT=1 opt-out was removed on 2026/08/21 - it has to be refused like any other prefix.
 check DENY 'NO_SCRIPT=1 \grep -rn "x" .'
 check DENY 'NO_SCRIPT=1 \find . -name "*.razor"'
