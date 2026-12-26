@@ -26,5 +26,6 @@
 | Tests, with their output | `python3 Scripts/java.py test [NAME] [--details]` |
 | Run it | `python3 Scripts/java.py run -- ARGS` |
 | A runnable jar | `python3 Scripts/java.py jar [--main CLASS]` |
-| Libraries and versions, or what they need and nobody has | `python3 Scripts/java.py packages [--missing]` |
+| Libraries and versions; newer releases (Maven) | `python3 Scripts/java.py packages [--outdated]` |
+| What the jars in `lib/` need and nobody has | `python3 Scripts/java.py packages --missing` |
 | JDK | `python3 Scripts/java.py toolchain` |

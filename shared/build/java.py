@@ -19,14 +19,16 @@ fixed flags, English diagnostics on a German machine, one command. A Gradle proj
     python3 Scripts/java.py packages                  the libraries and the version each one states
     python3 Scripts/java.py packages --missing        packages the libraries use that neither they nor the JDK
                                                       have (jdeps); a NoClassDefFoundError before it happens
+    python3 Scripts/java.py packages --outdated       Maven only: libraries and plugins with a newer release
     python3 Scripts/java.py toolchain                 the JDK this runs, and what the project asks of it
 
 A test is a class in the test folders whose name ends in Test and which has a main method: it passes when
 it exits with 0. Assertions are on (-ea).
 
-With a pom.xml, verify, warnings, test, packages and toolchain go through Maven, and what is built is in
-target/. It is the local `mvn`, or a throw-away podman container when [java] image is set: a project that
-asks for Java 6 or 7 needs a JDK no distribution ships any more, and
+With a pom.xml everything is built by Maven, into target/. `run` and `jar` start the result with the local
+java, with the libraries Maven copied to target/lib. Maven is the wrapper of the project (./mvnw, which
+fetches the version it names), else the installed `mvn`. With [java] image it is a throw-away podman
+container instead: a project that asks for Java 6 or 7 needs a JDK no distribution ships any more, and
 docker.io/library/maven:3.9-eclipse-temurin-8 has one. Its downloads stay in a podman volume.
 
 `verify` reports warnings on the lines this branch changed separately from the ones that were already
@@ -64,18 +66,20 @@ REPO = str(project.root)
 MAIN_CLASS = project.get("java.main_class", "")
 SOURCES = [project.root / folder for folder in project.get("java.sources", ["src"])]
 TESTS = [project.root / folder for folder in project.get("java.tests", ["test"])]
-LIBRARIES = [project.root / folder for folder in project.get("java.libraries", ["lib"])]
-BUILD_DIR = project.root / project.get("java.build_dir", "build")
+MAVEN = (project.root / "pom.xml").is_file()
+BUILD_DIR = project.root / ("target" if MAVEN else project.get("java.build_dir", "build"))
 RELEASE = project.get("java.release")
 LINT = project.get("java.lint", "all")
 ENCODING = project.get("java.encoding", "UTF-8")
 JVM_ARGS = project.get("java.jvm_args", [])
 TEST_JVM_ARGS = project.get("java.test_jvm_args", [])
 
+LIBRARIES = [BUILD_DIR / "lib"] if MAVEN else [
+    project.root / folder for folder in project.get("java.libraries", ["lib"])]
+
 CLASSES = BUILD_DIR / "classes"
 TEST_CLASSES = BUILD_DIR / "test-classes"
 
-MAVEN = (project.root / "pom.xml").is_file()
 MAVEN_IMAGE = project.get("java.image", "")
 GRADLE_FILES = ("build.gradle", "build.gradle.kts")
 
@@ -95,7 +99,9 @@ SYMBOL = re.compile(r"^(?:\[ERROR\])?\s+symbol:\s+(?P<symbol>.+)$")
 NO_PACKAGE = re.compile(r"^package (?P<name>\S+) does not exist$")
 MAVEN_RESULT = re.compile(r"Tests run:|Tests are skipped|No tests to run|Building (?:jar|war|ear):")
 MAVEN_LIBRARY = re.compile(r"^\[INFO\]\s+(?P<name>[^\s:]+:[^\s:]+):[^\s:]+:(?P<version>[^\s]+):(?P<scope>\w+)\b")
-HAS_MAIN = re.compile(r"\bstatic\s+void\s+main\s*\(")
+MAVEN_UPDATE = re.compile(r"^\[INFO\]\s+(?P<name>[^\s:]+:[^\s:]+) \.+\s*(?P<versions>\S+ -> \S+)$")
+# Since Java 25 a main method needs neither static nor a parameter.
+HAS_MAIN = re.compile(r"\bvoid\s+main\s*\(")
 PACKAGE = re.compile(r"^\s*package\s+([\w.]+)\s*;", re.MULTILINE)
 JDEPS_MISSING = re.compile(r"^\s+\S+\s+->\s+(?P<name>\S+)\s+not found$")
 JDEPS_JAR = re.compile(r"^(?P<jar>\S+\.jar) -> ")
@@ -198,7 +204,9 @@ def compile_folders(folders, target, compile_classpath):
 def maven(*goals):
     """Run Maven, in the container of [java] image when there is one. The project is mounted at its own path,
     so what Maven says about a file is true outside as well."""
-    command = ["mvn", "--batch-mode", "--no-transfer-progress", *goals]
+    wrapper = project.root / "mvnw"
+    command = [str(wrapper) if wrapper.is_file() and not MAVEN_IMAGE else "mvn",
+               "--batch-mode", "--no-transfer-progress", *goals]
 
     if MAVEN_IMAGE:
         command = ["podman", "run", "--rm", "-v", f"{REPO}:{REPO}:Z", "-v", "devscripts-maven:/root/.m2",
@@ -206,7 +214,7 @@ def maven(*goals):
 
     if shutil.which(command[0]) is None:
         refuse(f"{command[0]} not found - 'sudo dnf install {'podman' if MAVEN_IMAGE else 'maven'}'" + (
-            "" if MAVEN_IMAGE else ", or set [java] image to build in a container"))
+            "" if MAVEN_IMAGE else ", or give the project a wrapper: mvn wrapper:wrapper -Dtype=only-script"))
 
     return subprocess.run(command, cwd=REPO, env={**TOOL_ENV, "MAVEN_OPTS": "-Duser.language=en"},
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -217,9 +225,11 @@ def show_maven_errors(output):
     print("\n".join(f"    {line}" for line in (lines or output.splitlines())[:20]))
 
 
-def build_with_maven():
+def build_with_maven(with_libraries):
     print("Building (mvn) ...")
-    completed = maven("clean", "test-compile", "-Dmaven.compiler.showWarnings=true",
+    copy = ["dependency:copy-dependencies", "-DincludeScope=runtime",
+            f"-DoutputDirectory={LIBRARIES[0]}"] if with_libraries else []
+    completed = maven("clean", "test-compile", *copy, "-Dmaven.compiler.showWarnings=true",
                       "-Dmaven.compiler.showDeprecation=true")
     errors, warnings = diagnostics(completed.stdout)
 
@@ -231,9 +241,12 @@ def build_with_maven():
 
 
 def build(with_tests=True):
-    """Compile the sources and then the tests; returns (errors, warnings) of both."""
+    """Compile the sources and then the tests; returns (errors, warnings) of both.
+
+    Without the tests it is a program about to run, which needs its libraries next to it.
+    """
     if MAVEN:
-        return build_with_maven()
+        return build_with_maven(with_libraries=not with_tests)
 
     if tool := next((name for name in GRADLE_FILES if (project.root / name).is_file()), None):
         refuse(f"{tool} belongs to Gradle, and java.py builds with javac or Maven")
@@ -474,9 +487,6 @@ def command_test(arguments):
 
 
 def main_class(arguments):
-    if MAVEN:
-        refuse(f"'{arguments.command}' is for projects without Maven; 'verify' leaves the .jar or .war in target/")
-
     return arguments.main or MAIN_CLASS or refuse('no main class: set [java] main_class = "com.example.Main" in Scripts/project.toml')
 
 
@@ -489,16 +499,36 @@ def command_run(arguments):
     # argparse.REMAINDER keeps the `--` that separates this script's flags from the program's.
     passed = arguments.arguments[1:] if arguments.arguments[:1] == ["--"] else arguments.arguments
 
-    # Not captured: the output belongs on the terminal as it happens.
+    # Not captured: the output belongs on the terminal as it happens, after what was printed so far.
+    sys.stdout.flush()
+
     return subprocess.run(["java", *JVM_ARGS, "-cp", classpath(CLASSES, *libraries()), name, *passed],
                           cwd=REPO).returncode
 
 
-def manifest(main, jars):
+IN_MANIFEST = {"--enable-native-access": "Enable-Native-Access", "--add-opens": "Add-Opens", "--add-exports": "Add-Exports"}
+
+
+def split_jvm_args(arguments):
+    """(manifest lines, the arguments a manifest has no word for)."""
+    lines, rest = {}, []
+
+    for argument in arguments:
+        option, _, value = argument.partition("=")
+
+        if value and option in IN_MANIFEST:
+            lines.setdefault(IN_MANIFEST[option], []).append(value.removesuffix("=ALL-UNNAMED"))
+        else:
+            rest.append(argument)
+
+    return [f"{name}: {' '.join(values)}" for name, values in lines.items()], rest
+
+
+def manifest(main, jars, extra=()):
     """A jar manifest. A line holds 72 bytes at most, and a longer one goes on in the next after a space."""
     text = ""
 
-    for line in (f"Main-Class: {main}", "Class-Path: " + " ".join(f"lib/{jar}" for jar in jars)):
+    for line in (f"Main-Class: {main}", "Class-Path: " + " ".join(f"lib/{jar}" for jar in jars), *extra):
         while len(line) > 70:
             text, line = text + line[:70] + "\n", " " + line[70:]
 
@@ -508,17 +538,21 @@ def manifest(main, jars):
 
 
 def command_jar(arguments):
-    """build/dist/<name>.jar with the libraries in build/dist/lib, where its manifest looks for them.
+    """dist/<name>.jar with the libraries in dist/lib, where its manifest looks for them, in the build folder.
 
     With --main it is named after that class, so a project with two programs gets two jars.
     """
-    main, jars = main_class(arguments), libraries()
-
-    if doubled := [name for name, count in collections.Counter(jar.name for jar in jars).items() if count > 1]:
-        refuse(f"more than one library is called {', '.join(doubled)}")
+    main = main_class(arguments)
+    lines, left_over = split_jvm_args(JVM_ARGS)
 
     if build_or_report(with_tests=False) is None:
         return 1
+
+    # Asked for after the build: Maven brings them along.
+    jars = libraries()
+
+    if doubled := [name for name, count in collections.Counter(jar.name for jar in jars).items() if count > 1]:
+        refuse(f"more than one library is called {', '.join(doubled)}")
 
     dist = BUILD_DIR / "dist"
     shutil.rmtree(dist / "lib", ignore_errors=True)
@@ -530,7 +564,7 @@ def command_jar(arguments):
     target = dist / f"{arguments.main.rpartition('.')[2] if arguments.main else project.name}.jar"
 
     with tempfile.NamedTemporaryFile("w", suffix=".mf", encoding="utf-8") as handle:
-        handle.write(manifest(main, [jar.name for jar in jars]))
+        handle.write(manifest(main, [jar.name for jar in jars], lines))
         handle.flush()
         completed = run(["jar", "--create", "--file", str(target), "--manifest", handle.name, "-C", str(CLASSES), "."])
 
@@ -542,8 +576,8 @@ def command_jar(arguments):
     print(f"  {relative(target)} and {len(jars)} librar{'y' if len(jars) == 1 else 'ies'} in {relative(dist / 'lib')}")
     print(f"  java -jar {relative(target)}")
 
-    if JVM_ARGS:
-        print(f"  a manifest cannot carry [java] jvm_args, so they go in front of -jar: {' '.join(JVM_ARGS)}")
+    if left_over:
+        print(f"  a manifest cannot carry these [java] jvm_args, so they go in front of -jar: {' '.join(left_over)}")
 
     return 0
 
@@ -577,6 +611,28 @@ def missing_packages(output):
     return missing
 
 
+def command_maven_updates():
+    """Releases only: an alpha, beta, milestone or release candidate is not an update."""
+    completed = maven("versions:display-dependency-updates", "versions:display-plugin-updates",
+                      "-DprocessDependencyManagementTransitive=false",
+                      "-Dmaven.version.ignore=(?i).*[.-](alpha|beta|m|rc|cr|ea|snapshot|b)[.-]?[0-9]*.*")
+
+    if completed.returncode != 0:
+        show_maven_errors(completed.stdout)
+
+        return completed.returncode
+
+    # A long name and its versions are printed on two lines.
+    lines = re.sub(r" \.+\n\[INFO\]\s+", " ... ", completed.stdout).splitlines()
+    found = sorted({match.groups() for line in lines if (match := MAVEN_UPDATE.match(line))})
+    print(f"{len(found)} newer release(s)" + (":\n" if found else ""))
+
+    for name, versions in found:
+        print(f"  {name:<64} {versions}")
+
+    return 0
+
+
 def command_maven_packages():
     completed = maven("dependency:list")
     found = sorted({match.groups() for line in completed.stdout.splitlines()
@@ -597,8 +653,13 @@ def command_maven_packages():
 
 def command_packages(arguments):
     if MAVEN:
-        return refuse("Maven resolves what the libraries need; --missing is for a lib folder") \
-            if arguments.missing else command_maven_packages()
+        if arguments.missing:
+            refuse("Maven resolves what the libraries need; --missing is for a lib folder")
+
+        return command_maven_updates() if arguments.outdated else command_maven_packages()
+
+    if arguments.outdated:
+        refuse("a .jar in a folder does not say where it came from; --outdated is for Maven projects")
 
     jars = libraries()
 
@@ -693,6 +754,7 @@ def main():
 
     packages = subparsers.add_parser("packages", help="The libraries and their versions")
     packages.add_argument("--missing", action="store_true", help="Packages the libraries use that nothing provides")
+    packages.add_argument("--outdated", action="store_true", help="Maven only: what has a newer release")
     packages.set_defaults(handler=command_packages)
 
     subparsers.add_parser("toolchain", help="The JDK, and the version the project asks for") \

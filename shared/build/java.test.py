@@ -67,6 +67,11 @@ assert warnings == [("/p/A.java", 3, "deprecation", "stop() in Thread has been d
 library = java.MAVEN_LIBRARY.match("[INFO]    org.primefaces:primefaces:jar:4.0:compile -- module primefaces")
 assert library.groups() == ("org.primefaces:primefaces", "4.0", "compile"), library
 
+update = java.MAVEN_UPDATE.match("[INFO]   ch.qos.logback:logback-classic ......................... 1.5.0 -> 1.6.10")
+assert update.groups() == ("ch.qos.logback:logback-classic", "1.5.0 -> 1.6.10"), update
+
+assert java.HAS_MAIN.search("public static void main(String[] args)") and java.HAS_MAIN.search("void main() {")
+
 assert java.class_name("// x\npackage a.b;\nclass CTest {}", "CTest") == "a.b.CTest"
 assert java.class_name("class CTest {}", "CTest") == "CTest"
 
@@ -188,9 +193,16 @@ def build_a_project(root):
     code, output = script("verify")
     assert code == 2 and "Gradle" in output, output
 
+    assert script("packages", "--outdated")[0] == 2
+    # The wrapper of the project comes before an installed Maven.
+    (root / "mvnw").write_text("#!/bin/sh\necho Maven of the project\n", encoding="utf-8")
+    (root / "mvnw").chmod(0o755)
     (root / "pom.xml").write_text("<project/>", encoding="utf-8")
-    code, output = script("run")
-    assert code == 2 and "without Maven" in output, output
+    code, output = script("toolchain")
+    assert code == 0 and "Maven of the project" in output, output
+    (root / "pom.xml").write_text("<project/>", encoding="utf-8")
+    code, output = script("packages", "--missing")
+    assert code == 2 and "Maven" in output, output
 
 
 if shutil.which("javac"):
@@ -198,5 +210,9 @@ if shutil.which("javac"):
         build_a_project(Path(folder))
 else:
     print("no javac here - the project build was not checked")
+
+lines, left_over = java.split_jvm_args(["--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED", "-Xmx1g"])
+assert lines == ["Enable-Native-Access: ALL-UNNAMED", "Add-Opens: java.base/java.lang"], lines
+assert left_over == ["-Xmx1g"], left_over
 
 print("ok")
