@@ -230,6 +230,13 @@ def build_a_project(root):
     code, output = script("packages", "--missing")
     assert code == 2 and "Maven" in output, output
 
+    # A web application has no main class; Maven starts it.
+    config.write_text(FILES["Scripts/project.toml"] + 'run_goals = ["package", "app:run"]\n', encoding="utf-8")
+    (root / "mvnw").write_text('#!/bin/sh\necho "goals: $*"\n', encoding="utf-8")
+    code, output = script("run", "--", "-Dport=1")
+    assert code == 0 and output.rstrip().endswith("package app:run -Dport=1"), output
+    config.write_text(FILES["Scripts/project.toml"], encoding="utf-8")
+
     # Maven's clean takes the whole folder along, and still the jar of the first program stays.
     (root / "mvnw").write_text('#!/bin/sh\ncase "$*" in *clean*) rm -rf target; mkdir -p target/classes;; esac\n',
                                encoding="utf-8")

@@ -49,6 +49,8 @@ there. Exit code is non-zero when the build, a test or the licence check fails.
                                         # stops it with the program; its output goes to server.log in the build folder
     server_port = 1099                  # run waits until it is open, and starts no server when it already is
     image = ""                          # Maven only: the container to build in
+    run_goals = ["package", "-DskipTests", "wildfly:run"]    # Maven only: what run does when there is no main
+                                        # class, as for a web application that an application server runs
 """
 import argparse
 import collections
@@ -91,6 +93,7 @@ CLASSES = BUILD_DIR / "classes"
 TEST_CLASSES = BUILD_DIR / "test-classes"
 
 MAVEN_IMAGE = project.get("java.image", "")
+RUN_GOALS = project.get("java.run_goals", [])
 GRADLE_FILES = ("build.gradle", "build.gradle.kts")
 
 # In the JDK up to Java 10 and gone with 11, so code from before then compiles without a library there.
@@ -211,9 +214,9 @@ def compile_folders(folders, target, compile_classpath):
     return errors, warnings
 
 
-def maven(*goals):
-    """Run Maven, in the container of [java] image when there is one. The project is mounted at its own path,
-    so what Maven says about a file is true outside as well."""
+def maven_command(*goals):
+    """Maven, in the container of [java] image when there is one. The project is mounted at its own path, so what
+    Maven says about a file is true outside as well."""
     wrapper = project.root / "mvnw"
     command = [str(wrapper) if wrapper.is_file() and not MAVEN_IMAGE else "mvn",
                "--batch-mode", "--no-transfer-progress", *goals]
@@ -226,7 +229,11 @@ def maven(*goals):
         refuse(f"{command[0]} not found - 'sudo dnf install {'podman' if MAVEN_IMAGE else 'maven'}'" + (
             "" if MAVEN_IMAGE else ", or give the project a wrapper: mvn wrapper:wrapper -Dtype=only-script"))
 
-    return subprocess.run(command, cwd=REPO, env={**TOOL_ENV, "MAVEN_OPTS": "-Duser.language=en"},
+    return command
+
+
+def maven(*goals):
+    return subprocess.run(maven_command(*goals), cwd=REPO, env={**TOOL_ENV, "MAVEN_OPTS": "-Duser.language=en"},
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
 
 
@@ -510,7 +517,12 @@ def is_listening(port):
 @contextlib.contextmanager
 def server():
     """The [java] server while the program runs, unless there is none or one listens already."""
-    if not SERVER or (SERVER_PORT and is_listening(SERVER_PORT)):
+    if not SERVER:
+        yield
+        return
+
+    if SERVER_PORT and is_listening(SERVER_PORT):
+        print(f"Using the server that listens on port {SERVER_PORT} already", flush=True)
         yield
         return
 
@@ -544,8 +556,22 @@ def server():
         process.wait()
 
 
+def in_foreground(command):
+    """Run it on this terminal. Ctrl+C reaches it as well, so it is given the time to end by itself."""
+    process = subprocess.Popen(command, cwd=REPO)
+
+    try:
+        return process.wait()
+    except KeyboardInterrupt:
+        return process.wait()
+    except SystemExit:
+        process.terminate()
+        process.wait()
+        raise
+
+
 def command_run(arguments):
-    name = main_class(arguments)
+    name = None if RUN_GOALS and not arguments.main else main_class(arguments)
 
     if build_or_report(with_tests=False) is None:
         return 1
@@ -556,11 +582,9 @@ def command_run(arguments):
     # Not captured: the output belongs on the terminal as it happens, after what was printed so far.
     sys.stdout.flush()
 
-    with server(), contextlib.suppress(KeyboardInterrupt):
-        return subprocess.run(["java", *JVM_ARGS, "-cp", classpath(CLASSES, *libraries()), name, *passed],
-                              cwd=REPO).returncode
-
-    return 130
+    with server():
+        return in_foreground(["java", *JVM_ARGS, "-cp", classpath(CLASSES, *libraries()), name, *passed] if name
+                             else maven_command(*RUN_GOALS, *passed))
 
 
 IN_MANIFEST = {"--enable-native-access": "Enable-Native-Access", "--add-opens": "Add-Opens", "--add-exports": "Add-Exports"}
