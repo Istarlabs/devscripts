@@ -30,7 +30,7 @@ spec.loader.exec_module(rpm)
 assert rpm.read_version('[package]\nname = "x"\nversion = "0.1.0"\n', "Cargo.toml") == "0.1.0"
 assert rpm.read_version('[workspace.package]\nversion = "2.0.0"\n', "Cargo.toml") == "2.0.0"
 assert rpm.read_version('[package]\nversion.workspace = true\n', "Cargo.toml") is None
-assert rpm.read_version("project(gputaskman-qt VERSION 0.3.1 LANGUAGES CXX)", "CMakeLists.txt") == "0.3.1"
+assert rpm.read_version("project(my-app VERSION 0.3.1 LANGUAGES CXX)", "CMakeLists.txt") == "0.3.1"
 assert rpm.read_version("project(x LANGUAGES CXX)", "CMakeLists.txt") is None
 assert rpm.read_version("<PropertyGroup><Version>1.4.0</Version></PropertyGroup>", "App.csproj") == "1.4.0"
 

@@ -204,8 +204,8 @@ def release_stamp(moment):
 def package_paths(stage, name):
     """(paths, directories) for %files: every file and link, and the directories the package owns.
 
-    A directory is the package's own when it carries the package's name (/usr/lib/gputaskman-qt,
-    /usr/share/gputaskman-qt); everything else (/usr/bin, /usr/share/applications) belongs to the system
+    A directory is the package's own when it carries the package's name (/usr/lib/my-app,
+    /usr/share/my-app); everything else (/usr/bin, /usr/share/applications) belongs to the system
     and is not claimed.
     """
     paths, directories = [], []

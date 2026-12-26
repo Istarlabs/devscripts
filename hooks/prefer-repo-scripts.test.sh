@@ -90,14 +90,14 @@ check DENY 'python3 Scripts/find.py X --text; fd -HI -e xml . ~/.nuget/packages/
 check DENY 'dotnet restore MyApp.Importer/MyApp.Importer.csproj 2>&1 | tail -3'
 check DENY 'dotnet list package --vulnerable'
 check DENY 'dotnet run Scripts/csharp/loga_overview_read.cs'
-# A pipe that carries nothing, put in front so that grep counts as "behind a pipe" - oversteer-qt, 2026/11/10.
+# A pipe that carries nothing, put in front so that grep counts as "behind a pipe", run on 2026/11/10.
 check DENY 'true | grep -n -i -E "mouse|cursor" config.cfg global_controls.sii | head -60'
 check DENY '\ls Scripts; true | grep -n -E "ui_joy" game.log.txt'
 check DENY ': | grep -rn "x" .'
 check DENY "printf '' | grep -n x file.txt"
 check DENY 'echo | grep -n x file.txt'
-# Staging by hand ahead of 'repo.py commit', MangaManager.Blazor 2026/12/15: -u took every tracked change.
-check DENY 'git add -u && git add Scripts/sql/migration/0047_drop_volume_asin.sql && python3 Scripts/repo.py commit --file msg.md'
+# Staging by hand ahead of 'repo.py commit', run on 2026/12/15: -u took every tracked change.
+check DENY 'git add -u && git add Scripts/sql/migration/0047_drop_column.sql && python3 Scripts/repo.py commit --file msg.md'
 check DENY 'git add global.json $(git diff --name-only -- "*.csproj")'
 check DENY 'GIT_PAGER=cat git add .'
 

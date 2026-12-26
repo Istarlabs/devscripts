@@ -41,7 +41,7 @@ this machine already listens on 5000; the image keeps its `registry` name, only 
 
 A target may track a tag of its own (`tag = "dev"`) instead of `latest`, so that a copy of the application next to
 production can be fed branch builds without moving what production restarts from. And a target may be a podman-compose
-stack rather than a unit (`compose = "lab/pmr-dev"`, `service = "app"`): `deploy` then pushes, copies the compose file,
+stack rather than a unit (`compose = "lab/app-dev"`, `service = "app"`): `deploy` then pushes, copies the compose file,
 the schema script and the routine dump to that directory, and recreates the one service. With `migrator = "migrator"`
 (the one-shot service that applies the schema) it first starts what that service depends on, the database, and runs it;
 a migrator that fails stops the deploy before the service is touched. `reset` throws the stack and

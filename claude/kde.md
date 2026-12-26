@@ -1,6 +1,6 @@
 # Shared guidelines: Qt and KDE (Kirigami)
 
-`~/dev/projects/kde/oversteer-qt` is the project to model a new program on: its CMake layout, its
+`~/dev/istarlabs/kde/istar-wheelstar` is the project to model a new program on: its CMake layout, its
 `main.cpp`, how it registers QML types. Look there before inventing a structure.
 
 **Designing or changing a window: read `~/dev/tools/devscripts/claude/kde-style.md` first** - spacing, colours, structure, states,

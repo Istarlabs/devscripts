@@ -5,7 +5,7 @@
 #
 # Checks no-cd-into-repo-root.sh against the spellings of "cd to the root" it must refuse and the cd it must allow.
 #
-# The ~ and $HOME lines were run in oversteer-qt on 2026/11/10 while the hook was in place and silent.
+# The ~ and $HOME lines were run in a project on 2026/11/10 while the hook was in place and silent.
 #
 #   bash hooks/no-cd-into-repo-root.test.sh
 

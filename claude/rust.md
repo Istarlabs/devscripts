@@ -7,8 +7,8 @@
   that were already there.
 - **Logic lives in a library crate, front ends stay thin.** A workspace with a core crate and one
   binary crate per front end (a CLI, a TUI) is the shape to start from; what two front ends need goes
-  into the core, what only one needs stays there. `gputaskman-rs` (core + ratatui TUI) and
-  `dolphin-video-converter` (one crate per converter, `media-core` shared) are the examples.
+  into the core, what only one needs stays there. `istar-media-converter` (one crate per converter,
+  `media-core` shared) is the example.
 - **Parsers and decision logic are pure functions with unit tests.** None of them may need a file, a
   device or a subprocess to be tested. A threshold changed without a test that fails first is a guess.
 - **Anything from outside is an external interface, not a detail**: a child process, a file, `/proc`,
@@ -25,8 +25,8 @@
 Cargo insists on three numbers, so the workspace's `version = "x.y.0"` stands for x.y: `rpm.py` replaces the `.0`
 with the git height, the commits since the `version =` line last changed (a third number other than 0 is left as
 written). The binary counts the same way in a `build.rs` of its crate and reports
-`env!("<NAME>_VERSION")` instead of clap's plain `version`; `gputaskman-rs/crates/gputaskman/build.rs` is the one to
-copy. A new minor or major is a change of that line, which starts the count at 0 again.
+`env!("<NAME>_VERSION")` instead of clap's plain `version`. A new minor or major is a change of that line, which
+starts the count at 0 again.
 
 ## Scripts
 

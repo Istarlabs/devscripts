@@ -42,19 +42,19 @@ Config, all optional, in Scripts/project.toml:
     [godot]
     # binary = "~/dev/tools/godot/Godot_v4.6.2-stable_mono_linux_x86_64/Godot_v4.6.2-stable_mono_linux.x86_64"
     # preset = "Android"                 the export preset `export` and `install` use
-    # output = "build/ksudoku.apk"       default: build/<lower-case project name>.apk
+    # output = "build/mygame.apk"        default: build/<lower-case project name>.apk
     # sdk = "~/Android/Sdk"
     # java = "/usr/lib/jvm/java-25-openjdk"      must hold bin/javac
     # device = "192.168.1.44:41234"    adb over WLAN, connected on demand; {PREFIX}_GODOT_DEVICE overrides
     # package = "de.example.game"        default: package/unique_name of the preset
 
     [godot.signing]                      `export --release`; handed to Godot as GODOT_ANDROID_KEYSTORE_RELEASE_*
-    # keystore = "~/.config/kgames-signing/kgames.keystore"
-    # alias = "kgames"
-    # password_file = "~/.config/kgames-signing/password"     store and key share it (PKCS12)
+    # keystore = "~/.config/mygame-signing/mygame.keystore"
+    # alias = "mygame"
+    # password_file = "~/.config/mygame-signing/password"     store and key share it (PKCS12)
 
     [godot.desktop]                      `desktop` and `rpm`; both need a preset named "Linux" and an .svg config/icon
-    # name = "kmemory"                   file, binary, package name; default: lower-case project name
+    # name = "mygame"                    file, binary, package name; default: lower-case project name
     # summary = "..."                    .desktop Comment and rpm Summary; default: the project name
     # categories = "Game;"               .desktop Categories
     # install_root = "~/.local"          `desktop` only; the rpm always installs under /usr
