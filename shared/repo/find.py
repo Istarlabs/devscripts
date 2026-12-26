@@ -129,6 +129,13 @@ PROFILES = {
         "declaration": r"\b(?:class|interface|type|enum|function|const|let|var|namespace)\s+{symbol}\b",
         "markers": ["package.json", "tsconfig.json"],
     },
+    "java": {
+        "types": ["java", "xml", "properties", "gradle", "kts"],
+        "exclude": ["!**/build/**", "!**/bin/**", "!**/target/**", "!**/out/**"],
+        "declaration": r"\b(?:class|interface|enum|record)\s+{symbol}\b|"
+                       r"^\s*(?!return\b|new\b|throw\b|else\b|case\b)(?:[\w@<>\[\],.?&]+\s+)+{symbol}\s*[({;=]",
+        "markers": [".classpath", "pom.xml", "build.gradle", "build.gradle.kts"],
+    },
 }
 
 

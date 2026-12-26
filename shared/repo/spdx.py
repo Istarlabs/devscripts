@@ -49,7 +49,8 @@ LICENCES = ["AGPL-3.0-or-later", "GPL-3.0-or-later", "LGPL-3.0-or-later", "MPL-2
 
 COMMENT = {".cs": "//", ".js": "//", ".py": "#", ".sh": "#", ".sql": "--",
            ".cpp": "//", ".cc": "//", ".cxx": "//", ".h": "//", ".hpp": "//", ".hxx": "//",
-           ".qml": "//", ".cmake": "#", ".rs": "//", ".ts": "//", ".php": "//"}
+           ".qml": "//", ".cmake": "#", ".rs": "//", ".ts": "//", ".php": "//",
+           ".java": "//"}
 
 # Files whose name carries the type instead of the suffix. CMakeLists.txt cannot go in COMMENT:
 # that would claim every .txt file in the repository.

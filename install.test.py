@@ -129,6 +129,28 @@ def check_resolution(base):
     check("then the submodule", run({}), ("submodule", "submodule"))
 
 
+def check_language(base):
+    print("detect_language:")
+
+    def detected(name, *files):
+        for file in files:
+            (base / name / file).parent.mkdir(parents=True, exist_ok=True)
+            (base / name / file).write_text("", encoding="utf-8")
+
+        return install.detect_language(base / name)
+
+    check("an Eclipse project is Java", detected("eclipse", ".classpath"), "java")
+    check("sources under src/ are enough", detected("plain", "src/com/example/Main.java"), "java")
+    check("a solution wins over a stray .java file", detected("mixed", "App.sln", "src/A.java"), "dotnet")
+    check("a CMake project with Android sources stays C++", detected("kde", "CMakeLists.txt", "src/A.java"), "cpp")
+
+    (base / "eclipse" / "Scripts").mkdir()
+    config = base / "eclipse" / "Scripts" / "project.toml"
+    config.write_text(install.starter_config(base / "eclipse"), encoding="utf-8")
+    check("its starter config enables java and no other language",
+          install.configured_blocks(config) & set(install.LANGUAGES), {"java"})
+
+
 def check_claude_md(base, shared):
     print("install_claude_md:")
     blocks = shared / "claude"
@@ -241,6 +263,7 @@ def main():
 
         check_hooks(base)
         check_resolution(base)
+        check_language(base)
         check_claude_md(base, shared)
         check_single_skill(base)
 

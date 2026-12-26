@@ -22,6 +22,7 @@
 #            dotnet run script.cs           ->  python3 Scripts/dotnet.py script NAME
 #            cargo build / test / clippy    ->  python3 Scripts/rust.py verify
 #            cmake --build / ctest          ->  python3 Scripts/cpp.py verify
+#            javac, mvn                     ->  python3 Scripts/java.py verify
 #            grep/find/sed/awk over files   ->  the Grep, Glob and Read tools
 #            python3 -c / python3 <<'PY'    ->  find.py, Read, or a script written to a file
 # Allowed:   git status / git diff, gh api, and every one of those tools behind a pipe,
@@ -199,6 +200,15 @@ against clang-format and checks the licence lines, and reports warnings on the l
 'build', 'test [NAME]', 'warnings [--flag=-Wx]', 'format', 'sanitize' (the tests under ASan and UBSan), \
 'fuzz' (libFuzzer), 'run -- ARGS', 'install' and 'toolchain' cover the rest, and each one reads the build directory, the generator and the install prefix out of \
 Scripts/project.toml instead of having them retyped. See 'python3 Scripts/cpp.py --help'."
+fi
+
+if matches "${start}(javac|mvn)\b"; then
+    deny "Scripts/java.py owns the build: 'verify' compiles everything cleanly, with javac or with Maven, \
+runs the tests and reports warnings on the lines you changed, with English diagnostics on a machine whose JDK \
+is German. 'warnings --code rawtypes' lists one lint, 'test --details' prints what a test wrote, 'run -- ARGS', \
+'jar', 'packages --missing' and 'toolchain' cover the rest. See 'python3 Scripts/java.py --help'. Without a \
+Scripts/java.py, add a [java] block to Scripts/project.toml and run install.py again. java, javap and jdeps \
+stay available."
 fi
 
 # restore and list went through until 2026/09/25. `dotnet run` stays open for launching an app; only a
