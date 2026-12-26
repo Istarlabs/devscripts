@@ -40,6 +40,7 @@ there. Exit code is non-zero when the build, a test or the licence check fails.
     build_dir = "build"
     release = 17                        # javac --release; default: the version of the JDK
     lint = "all,-serial"                # javac -Xlint; default "all"
+    encoding = "windows-1252"           # of the sources, for Eclipse on an old Windows; default "UTF-8"
     jvm_args = []                       # for run
     test_jvm_args = []                  # for test, e.g. ["-Djava.awt.headless=true"]
     image = ""                          # Maven only: the container to build in
@@ -67,6 +68,7 @@ LIBRARIES = [project.root / folder for folder in project.get("java.libraries", [
 BUILD_DIR = project.root / project.get("java.build_dir", "build")
 RELEASE = project.get("java.release")
 LINT = project.get("java.lint", "all")
+ENCODING = project.get("java.encoding", "UTF-8")
 JVM_ARGS = project.get("java.jvm_args", [])
 TEST_JVM_ARGS = project.get("java.test_jvm_args", [])
 
@@ -165,7 +167,7 @@ def compile_folders(folders, target, compile_classpath):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", encoding="utf-8") as listing:
         listing.write("".join('"' + str(path).replace("\\", "\\\\") + '"\n' for path in files))
         listing.flush()
-        command = ["javac", "-J-Duser.language=en", "-encoding", "UTF-8", f"-Xlint:{LINT}",
+        command = ["javac", "-J-Duser.language=en", "-encoding", ENCODING, f"-Xlint:{LINT}",
                    "-Xmaxerrs", "10000", "-Xmaxwarns", "10000", "-d", str(target)]
 
         if compile_classpath:

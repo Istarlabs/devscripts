@@ -288,6 +288,7 @@ install_root = "~/.local"
 # libraries = ["lib"]               # searched for .jar files
 # release = 17
 # lint = "all,-serial"
+# encoding = "windows-1252"         # default "UTF-8"
 # jvm_args = []
 # test_jvm_args = ["-Djava.awt.headless=true"]
 # image = "docker.io/library/maven:3.9-eclipse-temurin-8"   # Maven in a container, for an old Java version

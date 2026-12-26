@@ -171,6 +171,15 @@ def build_a_project(root):
     assert code == 1 and "byte order mark" in output, output
     (root / "src" / "app" / "Broken.java").unlink()
 
+    # Sources from an old Windows: refused as UTF-8, read with the encoding they have.
+    (root / "src" / "app" / "Broken.java").write_bytes('package app; class Broken { String s = "Größe"; }'.encode("cp1252"))
+    code, output = script("verify", "--quick")
+    assert code == 1 and "unmappable character" in output, output
+    config.write_text(FILES["Scripts/project.toml"] + 'encoding = "windows-1252"\n', encoding="utf-8")
+    assert script("verify", "--quick")[0] == 0
+    config.write_text(FILES["Scripts/project.toml"], encoding="utf-8")
+    (root / "src" / "app" / "Broken.java").unlink()
+
     # A second program gets its own jar, and the first one stays.
     code, output = script("jar", "--main", "app.Other")
     assert code == 0 and {path.name for path in (root / "build/dist").glob("*.jar")} == {"demo.jar", "Other.jar"}, output
