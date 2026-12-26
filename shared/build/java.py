@@ -424,9 +424,9 @@ def run_maven_tests(name_filter, details):
     elif completed.returncode != 0:
         show_maven_errors(completed.stdout)
     else:
-        results = [line for line in completed.stdout.splitlines() if MAVEN_RESULT.search(line)]
-        # Surefire prints a line per class and then the total; the last ones are the answer.
-        print("\n".join(f"  {line.removeprefix('[INFO] ')}" for line in results[-2:]))
+        # A line per class carries its time, the total of the unit tests and that of the integration tests do not.
+        print("\n".join(f"  {line.removeprefix('[INFO] ')}" for line in completed.stdout.splitlines()
+                        if MAVEN_RESULT.search(line) and "Time elapsed" not in line))
 
     return 1 if completed.returncode else 0
 
@@ -544,6 +544,9 @@ def command_jar(arguments):
     """
     main = main_class(arguments)
     lines, left_over = split_jvm_args(JVM_ARGS)
+    dist = BUILD_DIR / "dist"
+    # Maven empties the whole folder before it builds, and with it the jar of another program.
+    others = {jar: jar.read_bytes() for jar in dist.glob("*.jar")}
 
     if build_or_report(with_tests=False) is None:
         return 1
@@ -554,9 +557,11 @@ def command_jar(arguments):
     if doubled := [name for name, count in collections.Counter(jar.name for jar in jars).items() if count > 1]:
         refuse(f"more than one library is called {', '.join(doubled)}")
 
-    dist = BUILD_DIR / "dist"
     shutil.rmtree(dist / "lib", ignore_errors=True)
     (dist / "lib").mkdir(parents=True)
+
+    for jar, content in others.items():
+        jar.write_bytes(content)
 
     for jar in jars:
         shutil.copy2(jar, dist / "lib")

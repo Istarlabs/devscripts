@@ -204,6 +204,14 @@ def build_a_project(root):
     code, output = script("packages", "--missing")
     assert code == 2 and "Maven" in output, output
 
+    # Maven's clean takes the whole folder along, and still the jar of the first program stays.
+    (root / "mvnw").write_text('#!/bin/sh\ncase "$*" in *clean*) rm -rf target; mkdir -p target/classes;; esac\n',
+                               encoding="utf-8")
+    for main in ("app.Main", "app.Other"):
+        code, output = script("jar", "--main", main)
+        assert code == 0, output
+    assert {path.name for path in (root / "target/dist").glob("*.jar")} == {"Main.jar", "Other.jar"}, output
+
 
 if shutil.which("javac"):
     with tempfile.TemporaryDirectory(prefix="java test ") as folder:
