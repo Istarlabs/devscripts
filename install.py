@@ -293,6 +293,7 @@ install_root = "~/.local"
 # test_jvm_args = ["-Djava.awt.headless=true"]
 # server = ["./mvnw", "-f", "server", "exec:java"]    # `run` starts it first and stops it with the program
 # server_port = 1099
+# run_goals = ["package", "-DskipTests", "wildfly:run"]    # Maven only: `run` for a web application
 # image = "docker.io/library/maven:3.9-eclipse-temurin-8"   # Maven in a container, for an old Java version
 ''',
 }
