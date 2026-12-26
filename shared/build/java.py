@@ -45,16 +45,23 @@ there. Exit code is non-zero when the build, a test or the licence check fails.
     encoding = "windows-1252"           # of the sources, for Eclipse on an old Windows; default "UTF-8"
     jvm_args = []                       # for run
     test_jvm_args = []                  # for test, e.g. ["-Djava.awt.headless=true"]
+    server = ["./mvnw", "-f", "server", "exec:java"]    # what the program talks to: run starts it first, and
+                                        # stops it with the program; its output goes to server.log in the build folder
+    server_port = 1099                  # run waits until it is open, and starts no server when it already is
     image = ""                          # Maven only: the container to build in
 """
 import argparse
 import collections
+import contextlib
 import os
 import re
 import shutil
+import signal
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -73,6 +80,9 @@ LINT = project.get("java.lint", "all")
 ENCODING = project.get("java.encoding", "UTF-8")
 JVM_ARGS = project.get("java.jvm_args", [])
 TEST_JVM_ARGS = project.get("java.test_jvm_args", [])
+SERVER = project.get("java.server", [])
+SERVER_PORT = project.get("java.server_port")
+SERVER_START_SECONDS = 180  # the first start may download libraries
 
 LIBRARIES = [BUILD_DIR / "lib"] if MAVEN else [
     project.root / folder for folder in project.get("java.libraries", ["lib"])]
@@ -490,6 +500,50 @@ def main_class(arguments):
     return arguments.main or MAIN_CLASS or refuse('no main class: set [java] main_class = "com.example.Main" in Scripts/project.toml')
 
 
+def is_listening(port):
+    with contextlib.suppress(OSError), socket.create_connection(("localhost", port), timeout=1):
+        return True
+
+    return False
+
+
+@contextlib.contextmanager
+def server():
+    """The [java] server while the program runs, unless there is none or one listens already."""
+    if not SERVER or (SERVER_PORT and is_listening(SERVER_PORT)):
+        yield
+        return
+
+    log = BUILD_DIR / "server.log"
+    print(f"Starting the server ({' '.join(SERVER)}), its output is in {relative(log)} ...", flush=True)
+
+    # A closed terminal has to stop the server too, so its signals run through the `finally` below.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: sys.exit(1))
+
+    with log.open("wb") as output:
+        # A session of its own: the command may be a wrapper, and all of its processes have to go.
+        process = subprocess.Popen(SERVER, cwd=REPO, stdin=subprocess.DEVNULL, stdout=output,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+
+    try:
+        deadline = time.monotonic() + SERVER_START_SECONDS
+
+        while SERVER_PORT and not is_listening(SERVER_PORT):
+            if process.poll() is not None or time.monotonic() > deadline:
+                print("\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-15:]))
+                refuse(f"the server did not open port {SERVER_PORT}")
+
+            time.sleep(0.2)
+
+        yield
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGTERM)
+
+        process.wait()
+
+
 def command_run(arguments):
     name = main_class(arguments)
 
@@ -502,8 +556,11 @@ def command_run(arguments):
     # Not captured: the output belongs on the terminal as it happens, after what was printed so far.
     sys.stdout.flush()
 
-    return subprocess.run(["java", *JVM_ARGS, "-cp", classpath(CLASSES, *libraries()), name, *passed],
-                          cwd=REPO).returncode
+    with server(), contextlib.suppress(KeyboardInterrupt):
+        return subprocess.run(["java", *JVM_ARGS, "-cp", classpath(CLASSES, *libraries()), name, *passed],
+                              cwd=REPO).returncode
+
+    return 130
 
 
 IN_MANIFEST = {"--enable-native-access": "Enable-Native-Access", "--add-opens": "Add-Opens", "--add-exports": "Add-Exports"}

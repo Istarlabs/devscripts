@@ -291,6 +291,8 @@ install_root = "~/.local"
 # encoding = "windows-1252"         # default "UTF-8"
 # jvm_args = []
 # test_jvm_args = ["-Djava.awt.headless=true"]
+# server = ["./mvnw", "-f", "server", "exec:java"]    # `run` starts it first and stops it with the program
+# server_port = 1099
 # image = "docker.io/library/maven:3.9-eclipse-temurin-8"   # Maven in a container, for an old Java version
 ''',
 }
