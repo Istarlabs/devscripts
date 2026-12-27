@@ -46,6 +46,12 @@ assert emulator.centre(elements[3]) == (20, 320)
 assert elements[3]["marks"] == ["disabled"]
 assert emulator.parse_screen("ERROR: could not get idle state.") == []
 
+FIELD = '<node text="{}" hint="Email" class="android.widget.{}" bounds="[0,0][9,9]" clickable="{}" enabled="true" />'
+FORM = '<?xml version="1.0"?><hierarchy><node text="Email" class="android.widget.TextView" bounds="[0,0][9,9]" />{}</hierarchy>'
+empty, filled = (emulator.parse_screen(FORM.format(FIELD.format(value, "EditText", "true"))) for value in ("", "me"))
+assert [(element["text"], element["hint"]) for element in (empty[1], filled[1])] == [("Email", ""), ("me", "Email")]
+assert emulator.find_element(filled, "email")["kind"] == "EditText", "a filled field is found by its hint, before its label"
+
 EXIT_INFO = "ApplicationExitInfo #0:\\n pid=9 reason=3 (LOW_MEMORY) subreason=0 (UNKNOWN)\\n #1:\\n pid=8 reason=4 (CRASH)"
 assert emulator.exit_reason(EXIT_INFO) == "LOW_MEMORY"
 assert emulator.exit_reason("") is None
