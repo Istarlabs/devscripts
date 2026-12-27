@@ -12,6 +12,7 @@
     python3 Scripts/emulator.py install [--fresh] [--grant]  the newest .apk of `dotnet.py android build`
                                                            or `cpp.py android build --emulator`
     python3 Scripts/emulator.py open | close               start the app and wait until it is in front | stop it
+    python3 Scripts/emulator.py certificate CA.crt         bring a certificate authority in, for a server of your own
 
     python3 Scripts/emulator.py screen                     what is on screen: text, position, * = reacts to a tap
     python3 Scripts/emulator.py tap "Orders" [--long]      by text or description; --at 540,1200 by position
@@ -340,6 +341,22 @@ def command_install(arguments):
                          "  signed with another key than the installed copy? --fresh removes that one with its data")
 
     print(f"installed {application} {installed_version()} from {apk.name}")
+
+
+def command_certificate(arguments):
+    source = Path(arguments.file)
+
+    if not source.is_file():
+        fail(f"{source} does not exist")
+
+    if "PRIVATE KEY" in source.read_text(errors="replace"):
+        fail(f"{source} holds a private key, which does not belong into an emulator")
+
+    adb("push", str(source), f"/sdcard/Download/{source.name}")
+    shell("am", "start", "-a", "android.settings.SECURITY_SETTINGS")
+    print(f"{source.name} is in the emulator's downloads, and its security settings are open\n"
+          "  Android installs a certificate authority only by hand: go on with `screen` and `tap`\n"
+          "  Android 17 had forgotten it after each restart: install it in the session that needs it")
 
 
 def exit_reason(output):
@@ -713,6 +730,9 @@ def build_parser():
     entry.add_argument("apk", nargs="?", help="another .apk")
     entry.add_argument("--fresh", action="store_true", help="remove the installed copy and its data first")
     entry.add_argument("--grant", action="store_true", help="grant its permissions, so no dialog asks for them")
+
+    entry = command("certificate", command_certificate, "bring a certificate authority in, for a server of your own")
+    entry.add_argument("file", help="its public certificate (.crt)")
 
     entry = command("open", command_open, "start the app and wait until it is in front")
     entry.add_argument("--timeout", type=float, default=20, metavar="SECONDS", help="(default 20)")
