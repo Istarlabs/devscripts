@@ -59,6 +59,14 @@ python3 ~/dev/tools/devscripts/install.py .            # again: each filled-in b
 python3 Scripts/spdx.py apply                          # only if the project uses [spdx]
 ```
 
+The shims follow this checkout by themselves; skills, hooks and the shims' own text are copies. `sync.py` shows which
+projects are behind and since when, and updates one or all of them:
+
+```bash
+python3 ~/dev/tools/devscripts/sync.py                     # the overview
+python3 ~/dev/tools/devscripts/sync.py update SomeProject  # or --all; --push commits and pushes it as well
+```
+
 `~/dev/tools/devscripts` is the default location. A checkout anywhere else works when `DEVSCRIPTS` points at it.
 
 ## Documentation
