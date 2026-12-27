@@ -33,7 +33,8 @@ v5 spells gaps `HorizontalGap` / `VerticalGap`; app-wide defaults go through the
 
 Labelled inputs render the label and the control as two siblings. Never put them straight into a wrapping horizontal stack: label and control wrap apart. Put
 each field in one cell of a CSS grid (`grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))`), full-width rows (selects, checkboxes, text areas, message
-bars) spanning the row. The project keeps that grid as a CSS class in its `wwwroot/app.css`; do not reintroduce per-field `min-width` / `width` styles.
+bars) spanning the row. The library ships that grid as `_content/Istarnova.Blazor.FluentUI/form-grid.css`, linked in `App.razor`; do not reintroduce per-field
+`min-width` / `width` styles.
 
 ## Design tokens: v5 names, and an unknown one resolves to nothing
 

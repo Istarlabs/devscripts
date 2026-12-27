@@ -53,6 +53,16 @@ See `layout.md`: v4 tokens silently drop colours, borders and shadows.
 - A dialog's content renders on its first `await`: see `dialogs.md`, the `EditForm` guard.
 - A `FluentPaginator` renders nothing until its `PaginationState` knows the total (`SetTotalItemCountAsync`); a grid sets it after loading.
 
+## 6. The same `@key` on two siblings takes the circuit down
+
+`@key` has to be unique among the **siblings under one parent**, whatever their component types. Two different components keyed with the same value (an order id
+on an entry panel and on a statistics section) build clean, render fine while only one of them is on the page, and throw `More than one sibling of component ...
+has the same key value` on the first render that shows both. That is an unhandled render exception, so the whole circuit ends, not just the page.
+
+- A `@key` that identifies "which record this is" (an id) belongs on **one** child of a parent. Give each further child a distinct value:
+  `@key="@($"statistics-{_order.OrderId}")"`.
+- The log line is `ThrowExceptionForDuplicateKey` under `RemoteRenderer`.
+
 ## Where to look when something here is in doubt
 
 Read the source before trusting a guide. The MCP server's migration guides were wrong on `FluentNumberInput` (it exists), `TextSize.400` and `TextTag.P`.
