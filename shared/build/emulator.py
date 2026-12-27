@@ -35,7 +35,8 @@ Only an emulator is ever addressed: a phone attached at the same time is left al
 
 tap, type and wait look for the element until it is there (10 seconds by default), so no `sleep` is needed
 between two steps. An exact match wins over a part of a text, and one that reacts to taps over one that does not.
-Texts are those on screen, in the emulator's language.
+Texts are those on screen, in the emulator's language. A field is found by its hint as well, also once it is filled in;
+`screen` then shows the hint in brackets.
 
 `start` forces the host's graphics card and refuses to go on when the emulator falls back to software rendering,
 which costs whole CPU cores and crashed here without a window. Its window stays hidden, so it never takes the focus
@@ -419,8 +420,11 @@ def parse_screen(xml):
 
     for node in ElementTree.fromstring(xml[start:end + len("</hierarchy>")]).iter("node"):
         box = tuple(int(value) for value in re.findall(r"-?\d+", node.get("bounds", "")))
+        text = node.get("text") or node.get("content-desc") or node.get("hint") or ""
         element = {
-            "text": node.get("text") or node.get("content-desc") or node.get("hint") or "",
+            "text": text,
+            # The name of a field that is filled in: its text is the value then.
+            "hint": node.get("hint", "") if node.get("hint") != text else "",
             "kind": node.get("class", "").rsplit(".", 1)[-1],
             "box": box,
             "reacts": "true" in (node.get("clickable"), node.get("checkable")),
@@ -437,9 +441,13 @@ def parse_screen(xml):
 def find_element(elements, text):
     """Exact before partial, reacting before passive, then the first on screen. None when nothing matches."""
     wanted = text.casefold()
-    matches = [element for element in elements if wanted in element["text"].casefold()]
 
-    return min(matches, key=lambda element: (element["text"].casefold() != wanted, not element["reacts"]), default=None)
+    def says(element):
+        return element["text"].casefold(), element["hint"].casefold()
+
+    matches = [element for element in elements if any(wanted in part for part in says(element))]
+
+    return min(matches, key=lambda element: (wanted not in says(element), not element["reacts"]), default=None)
 
 
 def centre(element):
@@ -485,7 +493,8 @@ def command_screen(_):
     for element in read_screen():
         left, top, right, bottom = element["box"]
         marks = f"  [{', '.join(element['marks'])}]" if element["marks"] else ""
-        print(f"{'*' if element['reacts'] else ' '} {left:>4},{top:<4} {right - left:>4}x{bottom - top:<4} {element['kind']:<12} {element['text']}{marks}")
+        hint = f"  ({element['hint']})" if element["hint"] else ""
+        print(f"{'*' if element['reacts'] else ' '} {left:>4},{top:<4} {right - left:>4}x{bottom - top:<4} {element['kind']:<12} {element['text']}{hint}{marks}")
 
 
 def position(value):
