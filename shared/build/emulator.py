@@ -5,7 +5,7 @@
 """One entry point for trying an app in the Android emulator: start it, operate the app, look at it.
 
     python3 Scripts/emulator.py list                       the emulators on this machine, and which one runs
-    python3 Scripts/emulator.py start [--discard]          start it on the graphics card, wait for the boot, unlock it
+    python3 Scripts/emulator.py start [--discard] [--window]  start it on the graphics card, wait for the boot, unlock it
     python3 Scripts/emulator.py status                     device, renderer, app version, screen in front, settings
     python3 Scripts/emulator.py stop
 
@@ -37,7 +37,8 @@ between two steps. An exact match wins over a part of a text, and one that react
 Texts are those on screen, in the emulator's language.
 
 `start` forces the host's graphics card and refuses to go on when the emulator falls back to software rendering,
-which costs whole CPU cores and crashed here without a window. `--discard` throws away everything done in the
+which costs whole CPU cores and crashed here without a window. Its window stays hidden, so it never takes the focus
+from the program somebody is working in; `--window` shows it. `--discard` throws away everything done in the
 session when it stops, so an emulator that holds another app's data can be used without leaving a trace.
 
 An app that forbids screenshots (FLAG_SECURE) gives a black `shot`; `screen` still reads it.
@@ -204,12 +205,17 @@ def command_start(arguments):
 
     log = log_file(name)
     log.parent.mkdir(parents=True, exist_ok=True)
-    # Not headless: without a window the emulator picks a software renderer whatever -gpu says.
-    command = [emulator_binary(), "-avd", name, "-gpu", "host", "-no-snapshot-load", "-no-boot-anim", "-no-audio",
-               "-memory", str(MEMORY_MEGABYTES)]
+    # No snapshot is ever loaded, so none is saved either: saving one opens a "Saving state" window at the end.
+    # After a crash the next start asks whether the report may be sent, and waits for the answer before it boots.
+    command = [emulator_binary(), "-avd", name, "-gpu", "host", "-no-snapshot", "-crash-report-mode", "never",
+               "-no-boot-anim", "-no-audio", "-memory", str(MEMORY_MEGABYTES)]
+
+    if not arguments.window:
+        # Hidden, not -no-window: without a window the emulator picks a software renderer whatever -gpu says.
+        command.append("-qt-hide-window")
 
     if arguments.discard:
-        command += ["-read-only", "-no-snapshot-save"]
+        command.append("-read-only")
 
     started = time.monotonic()
 
@@ -697,6 +703,7 @@ def build_parser():
     entry = command("start", command_start, "start an emulator, wait for the boot and unlock it")
     entry.add_argument("--avd", help="which one (default: android.emulator.avd)")
     entry.add_argument("--discard", action="store_true", help="forget everything done in this session when it stops")
+    entry.add_argument("--window", action="store_true", help="show the emulator's window, to operate it by hand")
 
     command("stop", command_stop, "shut the running emulator down")
     command("status", command_status, "device, app, screen in front and settings")
