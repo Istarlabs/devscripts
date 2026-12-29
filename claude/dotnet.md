@@ -24,6 +24,8 @@ surrounding files of the project first.
 | --- | --- |
 | Build, tests, warnings on changed lines | `python3 Scripts/dotnet.py verify` |
 | Warnings by code, package advisories, SDK, project list | `python3 Scripts/dotnet.py --help` |
+| ReSharper's inspection with the rules set up in Rider, noise left out; every place of one rule with `--last --rule X` | `python3 Scripts/dotnet.py inspect [--changed]` |
+| Rider's code cleanup on the C# files this branch changed (`--usings`: only the usings), only when asked for; `verify` afterwards, and never `--all` just to try it | `python3 Scripts/dotnet.py cleanup [PATH ...]` |
 | A single-file C# script | `python3 Scripts/dotnet.py script --list` |
 | Start the application (the Aspire AppHost where there is one; prints its address) | `python3 Scripts/dotnet.py run` |
 | Where a symbol is used, also in NuGet packages | `python3 Scripts/find.py Symbol [--nuget]` |
