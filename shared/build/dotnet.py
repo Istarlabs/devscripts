@@ -16,6 +16,10 @@ command line asked for permission again. Fixed paths, forced-English output, one
     python3 Scripts/dotnet.py warnings                warnings by code, project-level ones included
     python3 Scripts/dotnet.py warnings --code CS0168  every occurrence of one code
     python3 Scripts/dotnet.py test [--filter X]       tests only
+    python3 Scripts/dotnet.py inspect [--changed]     ReSharper's inspection (`jb`), noise left out - see resharper.py
+    python3 Scripts/dotnet.py inspect --last --rule X every place of one rule, from the last report
+    python3 Scripts/dotnet.py cleanup [PATH ...]      Rider's code cleanup, on the files this branch changed
+    python3 Scripts/dotnet.py cleanup --usings        ... only unused usings
     python3 Scripts/dotnet.py packages --vulnerable   known advisories, transitive included
     python3 Scripts/dotnet.py packages --outdated     available updates
     python3 Scripts/dotnet.py packages --project Api  one project instead of the solution
@@ -62,6 +66,7 @@ import zipfile
 from pathlib import Path
 
 import android
+import resharper
 from project import project
 
 SCRIPTS = str(project.root / "Scripts")
@@ -1928,6 +1933,8 @@ def main():
     android_parser.add_argument("--check", action="store_true",
                                 help="release: build twice and fail unless the unsigned APKs are identical")
     android_parser.set_defaults(handler=command_android)
+
+    resharper.add_commands(subparsers)
 
     subparsers.add_parser("projects", help="Projects in the solution with their target framework") \
         .set_defaults(handler=command_projects)
