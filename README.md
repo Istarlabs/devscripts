@@ -22,7 +22,8 @@ the hooks, skills and guideline blocks are for those who use it.
 ## Requirements
 
 - **Linux** and **Python 3.11+** (standard library only, `tomllib` for the config)
-- **git**, and the [GitHub CLI](https://cli.github.com) `gh` for `repo.py`'s issue, pull request and CI commands
+- **git**, and the [GitHub CLI](https://cli.github.com) `gh` for `repo.py`'s issue, pull request and CI commands,
+  in a current version (pictures and sub-issues; used with 2.104)
 - optional: a Forgejo server instead of GitHub, named in `~/.config/devscripts/forgejo.toml`; `repo.py` then uses its API
   and needs no `gh` for those repositories (`shared/repo/forgejo.py` has the format and the limits)
 - the toolchain of whatever a project builds: the .NET SDK, cargo, CMake, a JDK, Godot, npm, rpmbuild, podman (`deploy.py`,
