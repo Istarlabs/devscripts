@@ -51,9 +51,14 @@ Everything below reads --porcelain or --json and never the human-readable text.
     python3 Scripts/repo.py issue-create --title T --label bug,database --file body.md
     python3 Scripts/repo.py assign                    an assignee for anything open that lacks one
     python3 Scripts/repo.py comment 210 --file c.md   comment on an issue
+    python3 Scripts/repo.py comment 210 -m "Drafts" --attach a.png 'b.png#What b shows'
+                                                      pictures, uploaded to GitHub, with an alt text after #; also on
+                                                      issue-create, issue-edit, close, pr-create and pr-edit. One the
+                                                      text names as ![...](a.png) goes there, any other at the end
     python3 Scripts/repo.py comment-edit URL --file c.md     replace a comment's text (id or ...#issuecomment-<id>)
     python3 Scripts/repo.py comment-delete URL        delete a comment, printing what it said - no undo
     python3 Scripts/repo.py close 94 --file c.md      comment, then close
+    python3 Scripts/repo.py close 94 --duplicate-of 90
     python3 Scripts/repo.py label "high-priority" --color d73a4a --description "..."
 
     python3 Scripts/repo.py milestone                 every milestone, with its counts and due date
@@ -72,9 +77,11 @@ Everything below reads --porcelain or --json and never the human-readable text.
     python3 Scripts/repo.py issue-edit 210 --file b.md    replace an issue body
     python3 Scripts/repo.py issue-edit 210 --title "..."  retitle it, body left as it is
     python3 Scripts/repo.py issue-edit 210 --add-label parked
+    python3 Scripts/repo.py issue-edit 210 --parent 200 --blocked-by 205 206   sub-issue of 200, waits for the others
     python3 Scripts/repo.py pr-edit 314 --file b.md       replace a PR body
     python3 Scripts/repo.py pr-edit 314 --title "..."     retitle it, body left as it is
     python3 Scripts/repo.py pr-edit 314 --add-label parked
+    python3 Scripts/repo.py pr-edit 314 --ready           a draft is ready for review
     python3 Scripts/repo.py resolve [--apply]         the recurring append-only merge conflicts
 
 The issue, pull request, label, milestone and CI commands work on Forgejo too: a repository whose origin
@@ -137,13 +144,18 @@ def execute(command, text=None, capture=True):
     return subprocess.run(command, cwd=REPO, env=ENV, text=True, input=text, capture_output=capture)
 
 
+def fail(result) -> NoReturn:
+    """Both streams: when only a picture failed, gh has created the issue and names it on stdout."""
+    sys.stderr.write("\n".join(text.strip() for text in (result.stdout, result.stderr) if text) + "\n")
+    sys.exit(result.returncode)
+
+
 def run(command, check=True, capture=True):
     """Run a command in the repository root. Exits with its output when it fails and check is set."""
     result = execute(command, capture=capture)
 
     if check and result.returncode != 0:
-        sys.stderr.write((result.stderr or result.stdout or "").strip() + "\n")
-        sys.exit(result.returncode)
+        fail(result)
 
     return result
 
@@ -157,8 +169,7 @@ def run_with_input(command, text):
     result = execute(command, text)
 
     if result.returncode != 0:
-        sys.stderr.write((result.stderr or result.stdout or "").strip() + "\n")
-        sys.exit(result.returncode)
+        fail(result)
 
     return result.stdout.strip()
 
@@ -196,6 +207,27 @@ def message_text(arguments):
         return arguments.message.rstrip()
 
     refuse("need a message: -m \"...\" or --file path")
+
+
+def send(command, arguments):
+    """Run a `gh` line with the body on stdin, or without one: gh then leaves the present body as it is."""
+    if arguments.file or arguments.message:
+        print(run_with_input(command + ["--body-file", "-"], message_text(arguments)))
+    else:
+        print(out(command))
+
+
+def picture_options(arguments):
+    """--attach for gh. The path stays as typed, because gh looks for the same one in the text."""
+    options = []
+
+    for picture in arguments.attach or []:
+        if not os.path.isfile(os.path.join(REPO, picture.split("#")[0])):
+            refuse(f"no such file to attach, seen from {REPO}: {picture}")
+
+        options += ["--attach", picture]
+
+    return options
 
 
 def guard_not_main(arguments, action):
@@ -1240,12 +1272,19 @@ def command_issue(arguments):
 
 
 def print_issue(number, no_comments):
+    # Forgejo's side of this has no relations between issues.
+    relations = "" if forge() else ",parent,subIssues,blockedBy"
     issue = json.loads(out(["gh", "issue", "view", str(number),
-                            "--json", "number,title,state,labels,body,comments"]))
+                            "--json", "number,title,state,labels,body,comments" + relations]))
     labels = ", ".join(label["name"] for label in issue["labels"])
 
     print(f"#{issue['number']}  {issue['title']}  ({issue['state']})")
     print(f"labels: {labels or '-'}")
+
+    for name, field in (("part of", "parent"), ("sub-issues", "subIssues"), ("blocked by", "blockedBy")):
+        if related := related_issues(issue.get(field)):
+            print(f"{name}: {related}")
+
     print()
     print(issue["body"])
 
@@ -1261,6 +1300,13 @@ def print_issue(number, no_comments):
         print(comment.get("body", ""))
 
 
+def related_issues(value):
+    """"#12 (OPEN), #13 (CLOSED)" from one issue or a connection of them, as `gh issue view --json` gives it."""
+    items = value.get("nodes", [value]) if value else []
+
+    return ", ".join(f"#{item['number']} ({item['state']})" for item in items)
+
+
 def command_issue_create(arguments):
     command = ["gh", "issue", "create", "--title", arguments.title, "--body-file", "-",
                "--assignee", ASSIGNEE]
@@ -1271,7 +1317,13 @@ def command_issue_create(arguments):
     if arguments.milestone:
         command += ["--milestone", milestone_title(arguments.milestone)]
 
-    print(run_with_input(command, message_text(arguments)))
+    if arguments.parent:
+        command += ["--parent", str(arguments.parent)]
+
+    if arguments.blocked_by:
+        command += ["--blocked-by", ",".join(arguments.blocked_by)]
+
+    print(run_with_input(command + picture_options(arguments), message_text(arguments)))
 
 
 def command_assign(arguments):
@@ -1315,9 +1367,10 @@ def command_issue_edit(arguments):
     work waits behind something else, and the label is how that is said out loud.
     """
     if not (arguments.title or arguments.milestone or arguments.add_label or arguments.remove_label
-            or arguments.file or arguments.message):
-        refuse("nothing to change. Pass --title, --milestone, --add-label, --remove-label, "
-               "or a body via --file / -m.")
+            or arguments.parent or arguments.blocked_by or arguments.remove_blocked_by
+            or arguments.attach or arguments.file or arguments.message):
+        refuse("nothing to change. Pass --title, --milestone, --add-label, --remove-label, --parent, "
+               "--blocked-by, --remove-blocked-by, --attach, or a body via --file / -m.")
 
     command = ["gh", "issue", "edit", str(arguments.number)]
 
@@ -1335,11 +1388,18 @@ def command_issue_edit(arguments):
     if arguments.remove_label:
         command += ["--remove-label", arguments.remove_label]
 
-    if not (arguments.file or arguments.message):
-        print(run(command).stdout.strip())
-        return
+    if arguments.parent == "none":
+        command += ["--remove-parent"]
+    elif arguments.parent:
+        command += ["--parent", arguments.parent]
 
-    print(run_with_input(command + ["--body-file", "-"], message_text(arguments)))
+    if arguments.blocked_by:
+        command += ["--add-blocked-by", ",".join(arguments.blocked_by)]
+
+    if arguments.remove_blocked_by:
+        command += ["--remove-blocked-by", ",".join(arguments.remove_blocked_by)]
+
+    send(command + picture_options(arguments), arguments)
 
 
 def command_pr_edit(arguments):
@@ -1353,9 +1413,11 @@ def command_pr_edit(arguments):
     an issue could be marked `parked` while the pull request in front of it could not, so the list of
     open pull requests said nothing and every one of them had to be opened to find out.
     """
-    if not (arguments.title or arguments.add_label or arguments.remove_label
-            or arguments.file or arguments.message):
-        refuse("nothing to change. Pass --title, --add-label, --remove-label, "
+    edited = (arguments.title or arguments.add_label or arguments.remove_label
+              or arguments.attach or arguments.file or arguments.message)
+
+    if not (edited or arguments.ready):
+        refuse("nothing to change. Pass --title, --add-label, --remove-label, --attach, --ready, "
                "or a body via --file / -m.")
 
     command = ["gh", "pr", "edit", str(arguments.number)]
@@ -1369,17 +1431,18 @@ def command_pr_edit(arguments):
     if arguments.remove_label:
         command += ["--remove-label", arguments.remove_label]
 
-    if not (arguments.file or arguments.message):
-        print(run(command).stdout.strip())
-        return
+    if edited:
+        send(command + picture_options(arguments), arguments)
 
-    body = message_text(arguments)
-    print(run_with_input(command + ["--body-file", "-"], body))
+    if arguments.ready:
+        run(["gh", "pr", "ready", str(arguments.number)], capture=False)
 
 
 def command_comment(arguments):
-    print(run_with_input(["gh", "issue", "comment", str(arguments.number), "--body-file", "-"],
-                         message_text(arguments)))
+    if not (arguments.file or arguments.message or arguments.attach):
+        refuse("need a message: -m \"...\", --file path or --attach picture")
+
+    send(["gh", "issue", "comment", str(arguments.number)] + picture_options(arguments), arguments)
 
 
 def comment_id(reference):
@@ -1407,10 +1470,12 @@ def command_comment_delete(arguments):
 
 
 def command_close(arguments):
-    if arguments.file or arguments.message:
+    if arguments.file or arguments.message or arguments.attach:
         command_comment(arguments)
 
-    run(["gh", "issue", "close", str(arguments.number), "--reason", arguments.reason], capture=False)
+    reason = (["--duplicate-of", str(arguments.duplicate_of)] if arguments.duplicate_of
+              else ["--reason", arguments.reason])
+    run(["gh", "issue", "close", str(arguments.number), *reason], capture=False)
 
 
 def command_label(arguments):
@@ -1709,7 +1774,7 @@ def command_pr_create(arguments):
     if arguments.base:
         command += ["--base", arguments.base]
 
-    print(run_with_input(command, body))
+    print(run_with_input(command + picture_options(arguments), body))
 
 
 def command_pr_retarget(arguments):
@@ -2307,6 +2372,8 @@ def main():
     issue_create.add_argument("--label", action="append",
                               help="Repeatable, or comma-separated; the labels must already exist")
     issue_create.add_argument("--milestone", help="Put it in this milestone, by title or number")
+    issue_create.add_argument("--parent", type=int, help="Make it a sub-issue of this one")
+    issue_create.add_argument("--blocked-by", nargs="+", metavar="N", help="Issues that have to be done first")
     add_message_arguments(issue_create)
 
     comment = subparsers.add_parser("comment", help="Comment on an issue")
@@ -2324,6 +2391,7 @@ def main():
     close = subparsers.add_parser("close", help="Optionally comment, then close an issue")
     close.add_argument("number", type=int)
     close.add_argument("--reason", default="completed", choices=["completed", "not planned"])
+    close.add_argument("--duplicate-of", type=int, metavar="N", help="Close it as a duplicate of this one")
     add_message_arguments(close)
 
     label = subparsers.add_parser("label", help="List the labels, or create and update one")
@@ -2373,6 +2441,9 @@ def main():
                                                 "'none' takes it out of the one it is in")
     issue_edit.add_argument("--add-label", help="Comma-separated labels to add; they must already exist")
     issue_edit.add_argument("--remove-label", help="Comma-separated labels to take off")
+    issue_edit.add_argument("--parent", help="Make it a sub-issue of this one; 'none' takes it out")
+    issue_edit.add_argument("--blocked-by", nargs="+", metavar="N", help="Issues that have to be done first")
+    issue_edit.add_argument("--remove-blocked-by", nargs="+", metavar="N", help="No longer waits for these")
     add_message_arguments(issue_edit)
 
     pr_edit = subparsers.add_parser("pr-edit",
@@ -2381,6 +2452,7 @@ def main():
     pr_edit.add_argument("--title", help="New title; the body may then be left out")
     pr_edit.add_argument("--add-label", help="Comma-separated labels to add; they must already exist")
     pr_edit.add_argument("--remove-label", help="Comma-separated labels to take off")
+    pr_edit.add_argument("--ready", action="store_true", help="No longer a draft")
     add_message_arguments(pr_edit)
 
     resolve = subparsers.add_parser(
@@ -2414,6 +2486,10 @@ def main():
     ci.add_argument("--log", action="store_true",
                     help="For a failed run, also print the end of the failed steps' output")
     ci.add_argument("--log-lines", type=int, default=80, help="How many lines of that output")
+
+    for command in (issue_create, issue_edit, comment, close, pr_create, pr_edit):
+        command.add_argument("--attach", nargs="+", action="extend", metavar="FILE[#ALT]",
+                             help="Pictures or videos to upload, relative to the repo root")
 
     arguments = parser.parse_args()
 
