@@ -93,8 +93,8 @@ asked, printed, code = rights()
 assert code is None and "'appuser'" in asked[0][-1], (asked, printed, code)
 
 # A schema without rights stops the deploy and is named.
-_, printed, code = rights(stdout="cycle\nnutrition\n")
-assert code == 1 and "cycle, nutrition" in printed, (printed, code)
+_, printed, code = rights(stdout="sales\nstock\n")
+assert code == 1 and "sales, stock" in printed, (printed, code)
 
 # A database that does not answer is said, but is no reason not to deploy.
 _, printed, code = rights(returncode=2, stderr="could not connect")
