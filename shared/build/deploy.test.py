@@ -2,16 +2,20 @@
 # SPDX-FileCopyrightText: 2026 Pascal Klose
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Checks what a deploy of a compose target does around its migrator, without a server. Run after touching it:
+"""Checks what a deploy of a compose target does around its migrator, and what it makes of the rights of the
+application role, without a server. Run after touching it:
 
     python3 ~/dev/tools/devscripts/shared/build/deploy.test.py
 """
 
+import contextlib
 import importlib.util
+import io
 import os
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHECKOUT = os.path.dirname(os.path.dirname(HERE))
@@ -61,5 +65,39 @@ calls.clear()
 deploy.MIGRATOR = None
 deploy.restart("tag")
 assert calls == [recreate], calls
+
+
+def rights(returncode=0, stdout="", stderr=""):
+    """What check_role_rights asked and printed for this answer of the database, and the exit code it stopped with."""
+    asked = []
+    deploy.run = lambda command, **_: asked.append(command) or SimpleNamespace(
+        returncode=returncode, stdout=stdout, stderr=stderr)
+    printed = io.StringIO()
+    code = None
+
+    with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
+        try:
+            deploy.check_role_rights()
+        except SystemExit as stopped:
+            code = stopped.code
+
+    return asked, printed.getvalue(), code
+
+
+# A project that names no role is not asked about one.
+assert rights() == ([], "", None)
+
+deploy.project._values["deploy"]["app_role"] = "appuser"
+
+asked, printed, code = rights()
+assert code is None and "'appuser'" in asked[0][-1], (asked, printed, code)
+
+# A schema without rights stops the deploy and is named.
+_, printed, code = rights(stdout="cycle\nnutrition\n")
+assert code == 1 and "cycle, nutrition" in printed, (printed, code)
+
+# A database that does not answer is said, but is no reason not to deploy.
+_, printed, code = rights(returncode=2, stderr="could not connect")
+assert code is None and "not checked: could not connect" in printed, (printed, code)
 
 print("ok")

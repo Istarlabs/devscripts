@@ -231,6 +231,7 @@ licence = "AGPL-3.0-or-later"
 # image = "{lower}"
 # ssh_host = "deploy-host"
 # unit = "{prefix_lower}"
+# app_role = "appuser"              # the restricted database role it connects as: `deploy` checks its rights first
 
 # [db_init]
 # schema_file = "deploy/db-init/schema.sql"

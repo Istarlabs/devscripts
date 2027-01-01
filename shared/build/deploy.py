@@ -64,6 +64,11 @@ skips it. Rolling back past the kept tags is then a rebuild.
 
     python3 Scripts/deploy.py prune --target production
 
+An application that connects as a restricted role gets "permission denied for schema" from a schema added after its
+rights were granted. `app_role = "appuser"` in [deploy] (or in a target, which does not inherit it) makes `deploy` ask
+the database through `db.py` first, and refuse before anything is built when that role lacks rights on a schema. A
+database that does not answer is reported and does not stop the deploy.
+
 Exit code is non-zero when a step fails, so it can gate a chain.
 """
 import argparse
@@ -463,8 +468,55 @@ def deploy_together(arguments, targets):
         refuse(f"deploy failed for {', '.join(failed)}")
 
 
+def missing_rights_query(role):
+    """The schemas a role cannot fully use. `public` is left out: it holds the migration history, which is read-only."""
+    literal = "'" + role.replace("'", "''") + "'"
+    table = " and ".join(f"has_table_privilege({literal}, c.oid, '{right}')"
+                         for right in ("SELECT", "INSERT", "UPDATE", "DELETE"))
+
+    # CASE, not AND: has_sequence_privilege raises an error on a table, and AND does not promise an order.
+    return (f"select n.nspname from pg_namespace n where n.nspname !~ '^pg_' "
+            f"and n.nspname not in ('information_schema', 'public') "
+            f"and (not has_schema_privilege({literal}, n.oid, 'USAGE') or exists ("
+            f"select 1 from pg_class c where c.relnamespace = n.oid and case "
+            f"when c.relkind in ('r', 'v', 'm', 'p') then not ({table}) "
+            f"when c.relkind = 'S' then not has_sequence_privilege({literal}, c.oid, 'USAGE') "
+            f"else false end)) order by 1")
+
+
+def check_role_rights():
+    """Refuses when the role the application connects as lacks rights on a schema; nothing without an `app_role`."""
+    role = project.get(f"deploy.targets.{TARGET}.app_role" if TARGET else "deploy.app_role")
+
+    if not role:
+        return
+
+    command = [sys.executable, os.path.join(SCRIPTS, "db.py"), "query", "-c", missing_rights_query(role)]
+
+    if TARGET and project.get(f"database.targets.{TARGET}") is not None:
+        command += ["--target", TARGET]
+
+    result = run(command, check=False)
+
+    if result.returncode != 0:
+        print(f"rights of {role} not checked: {(result.stderr or result.stdout).strip()}", flush=True)
+        return
+
+    schemas = result.stdout.split()
+
+    if schemas:
+        script = project.get("db_init.app_role_script", "the script that grants them")
+        refuse(f"{role} lacks rights on {', '.join(schemas)} - run {script} again (`db.py apply`), then deploy")
+
+    print(f"{role} has its rights on every schema", flush=True)
+
+
 def command_deploy(arguments):
     together = project.get("deploy.together") or []
+
+    # Not again in the processes deploy_together starts: the one that started them has asked already.
+    if not arguments.no_push and not arguments.no_restart and not arguments.from_image:
+        check_role_rights()
 
     if not TARGET and not arguments.alone and not arguments.no_push and not arguments.from_image and together:
         deploy_together(arguments, together)
